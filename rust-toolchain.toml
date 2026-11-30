@@ -1,0 +1,12 @@
+[toolchain]
+# The workspace is edition 2024 with `rust-version = "1.97"`; a toolchain older
+# than that cannot parse the manifests.
+#
+# Pinned to a fixed minor version rather than a floating `stable`: `make lint`
+# runs `clippy -D warnings`, and clippy adds and tightens lints across releases,
+# so a floating channel makes a tree that is green today fail on a newer stable
+# with no code change. The minor pin still picks up bugfix-only 1.98.x patches,
+# which never add lints. Mirrors the fixed-version pin AWS Rust artifacts use.
+channel = "1.98"
+# `make lint` runs both.
+components = ["rustfmt", "clippy"]

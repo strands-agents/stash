@@ -1,0 +1,48 @@
+name: Check the version and pin the commit
+description: >-
+  Check the version of a release, and pin the commit that each later job builds.
+  It has the checks of the `scan-commits` job of `strands-agents/shell` and
+  `strands-agents/harness-sdk`. The job must check out the repository with all
+  history and tags first.
+
+inputs:
+  version:
+    description: The version to release, such as 0.2.0, with no `v`.
+    required: true
+  sha:
+    description: The commit to release. It must be on `main`. Empty means the head of `main`.
+    required: false
+    default: ""
+  tag-prefix:
+    description: The part of the tag before the version, such as `v`.
+    required: true
+  path:
+    description: >-
+      The folder of the package. The release needs a commit that changes it.
+      Empty means any commit.
+    required: false
+    default: ""
+
+outputs:
+  release_sha:
+    description: The commit that each later job checks out.
+    value: ${{ steps.scan.outputs.release_sha }}
+  prev_tag:
+    description: The newest tag with the same prefix.
+    value: ${{ steps.scan.outputs.prev_tag }}
+  new_tag:
+    description: The tag that the release creates.
+    value: ${{ steps.scan.outputs.new_tag }}
+
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        NEW_VERSION: ${{ inputs.version }}
+        SHA_INPUT: ${{ inputs.sha }}
+        TAG_PREFIX: ${{ inputs.tag-prefix }}
+        PACKAGE_PATH: ${{ inputs.path }}
+      run: '"$GITHUB_ACTION_PATH/scan.sh"'

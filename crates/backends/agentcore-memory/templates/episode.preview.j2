@@ -1,0 +1,16 @@
+{# What the episode set out to do, after the outcome that the service
+   assessed: `[<assessment>] <intent>`. #}
+{% filter trim %}
+{% set episode = text | fromjson %}
+{% set assessment = metadata["x-amz-agentcore-memory-episode-assessment"] | default(none) %}
+{% set intent = episode.intent | default(none) if episode is mapping else none %}
+{% if intent is string and intent | trim %}
+    {% if assessment is string and assessment | trim %}
+[{{ assessment | trim }}] {{ intent | trim }}
+    {% else %}
+{{ intent | trim }}
+    {% endif %}
+{% else %}
+{% with fetched_at = none, metadata = none %}{% include "body" %}{% endwith %}
+{% endif %}
+{% endfilter %}

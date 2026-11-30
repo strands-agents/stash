@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "stash-agentcore-python-example"
+version = "0.1.0"
+description = "AgentCore Runtime example using the Stash Strands memory store"
+requires-python = ">=3.14"
+dependencies = [
+    "bedrock-agentcore>=1.9.1,<2.0.0",
+    "strands-stash-memory-manager",
+    "strands-agents>=1.55.1,<2.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+]
+
+[tool.uv.sources]
+strands-stash-memory-manager = { path = "../../../../python", editable = true }
+
+[tool.hatch.build.targets.wheel]
+include = ["main.py", "settings.py", "store.py", "prompt.py"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

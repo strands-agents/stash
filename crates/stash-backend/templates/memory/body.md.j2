@@ -1,0 +1,9 @@
+{{ text }}{% if fetched_at or metadata +%}
+
+````yaml
+{% if fetched_at and "stash-fetched-at" not in (metadata or {}) %}
+stash-fetched-at: "{{ fetched_at }}"
+{% endif %}
+{% if metadata %}
+{{ metadata | yaml }}{% endif %}````
+{% endif %}

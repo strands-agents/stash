@@ -1,0 +1,32 @@
+{# An episode, which the episodic strategy stores as JSON. `turns` is left
+   out, because it can be very long. #}
+{% set episode = text | fromjson %}
+{% set laid_out %}
+{% if episode is mapping %}
+    {% for field, heading in [
+        ("situation", "Situation"),
+        ("intent", "Intent"),
+        ("assessment", "Assessment"),
+        ("justification", "Justification"),
+        ("reflection", "Reflection"),
+    ] %}
+        {% set value = episode[field] | default(none) %}
+        {% if value is string and value | trim %}
+## {{ heading }}
+
+{{ value | trim }}
+
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{% endset %}
+{% if laid_out | trim %}{{ laid_out | trim }}{% else %}{{ text }}{% endif %}
+{% if fetched_at or metadata +%}
+
+````yaml
+{% if fetched_at and "stash-fetched-at" not in (metadata or {}) %}
+stash-fetched-at: "{{ fetched_at }}"
+{% endif %}
+{% if metadata %}
+{{ metadata | yaml }}{% endif %}````
+{% endif %}

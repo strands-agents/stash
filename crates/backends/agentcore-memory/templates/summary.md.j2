@@ -1,0 +1,39 @@
+{# A summary, which the summary strategy stores as `<topic name="…">` blocks.
+   The service indents each line and XML-escapes the names and the text, and
+   markdown reads four leading spaces as code. The text between two blocks
+   stays. `&amp;` is decoded last, so `&amp;lt;` stays `&lt;`. #}
+{% set laid_out %}
+{% if text | trim is startingwith('<topic name="') %}
+    {% for part in (text | split('<topic name="'))[1:] %}
+        {% set tag = part | split('">', 1) %}
+        {% if tag | length == 2 %}
+            {% set block = tag[1] | split("</topic>", 1) %}
+            {% set content = block[0] | lines | map("trim") | join("\n") | trim %}
+            {% set after = (block[1] if block | length == 2 else "") | lines | map("trim") | join("\n") | trim %}
+## {{ tag[0] | replace("&lt;", "<") | replace("&gt;", ">") | replace("&quot;", '"') | replace("&#39;", "'") | replace("&amp;", "&") }}
+
+            {% if content %}
+{{ content | replace("&lt;", "<") | replace("&gt;", ">") | replace("&quot;", '"') | replace("&#39;", "'") | replace("&amp;", "&") }}
+
+            {% endif %}
+            {% if after %}
+{{ after | replace("&lt;", "<") | replace("&gt;", ">") | replace("&quot;", '"') | replace("&#39;", "'") | replace("&amp;", "&") }}
+
+            {% endif %}
+        {% else %}
+{{ ('<topic name="' ~ part) | lines | map("trim") | join("\n") | trim }}
+
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{% endset %}
+{% if laid_out | trim %}{{ laid_out | trim }}{% else %}{{ text }}{% endif %}
+{% if fetched_at or metadata +%}
+
+````yaml
+{% if fetched_at and "stash-fetched-at" not in (metadata or {}) %}
+stash-fetched-at: "{{ fetched_at }}"
+{% endif %}
+{% if metadata %}
+{{ metadata | yaml }}{% endif %}````
+{% endif %}

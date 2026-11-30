@@ -1,0 +1,25 @@
+[package]
+name = "stash-backend-mcp"
+description = "Any MCP server as a source: its tools, as files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+stash-backend = { workspace = true }
+serde = { workspace = true }
+serde_json = "1"
+
+[dev-dependencies]
+stash-backend = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+toml = { workspace = true }
+
+# `source_config!` derives serde's traits by the path `::serde`, which only the
+# expanded code names.
+[package.metadata.cargo-machete]
+ignored = ["serde"]
+
+[lints]
+workspace = true

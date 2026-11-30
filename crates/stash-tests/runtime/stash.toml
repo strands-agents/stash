@@ -1,0 +1,31 @@
+harnesses = ["claude"]
+
+[extraction]
+enabled = true
+
+[sources.runtime-memory]
+kind = "agentcore-memory"
+arn = "__MEMORY_ARN__"
+auth = { sigv4 = {} }
+write.trajectory.actor = "${actorId}"
+namespaces = ["/actor/ci_reader/*"]
+
+[[sources.runtime-memory.prefetch]]
+from = "/actor/ci_reader/facts/*"
+limit = 20
+
+# BEGIN_RUNTIME_AUTH_PROBES
+[sources.runtime-header-probe]
+kind = "mcp"
+url = "http://127.0.0.1:8765/mcp"
+auth = { bearer = { file = "/tmp/stash-runtime-auth/${sessionId}/gateway-token" } }
+headers = { X-Stash-Downstream-Test = { file = "/tmp/stash-runtime-auth/${sessionId}/request-header" } }
+
+[sources.runtime-jwt-web]
+kind = "gateway.web-search"
+gateway_url = "__JWT_GATEWAY_URL__"
+target = "__JWT_GATEWAY_TARGET__"
+protocol_version = "2025-03-26"
+auth = { bearer = { file = "/tmp/stash-runtime-auth/${sessionId}/gateway-token" } }
+fetch_pages = false
+# END_RUNTIME_AUTH_PROBES

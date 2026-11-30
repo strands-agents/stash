@@ -1,0 +1,5 @@
+The tools of this server call the MCP servers that the Stash mount `{{ mount }}` serves{% if servers %} ({{ servers | join(", ") }}){% endif %}. Prefer them to the same servers' own MCP tools: a long result shows as a preview, which is usually enough; the whole result is saved as a file that the preview names, and a failure shows inline. Its `{{ search }}` tool fetches more from the sources of the mount into it, each with its own optimized search: where a source supports search, prefer it to a tool of that source for the same job. Prefer recall over re-asking, and search before you ask the user something they may have told you before. When a tool that you expect is missing from the list, or a call fails because a source is not ready, call its `{{ status }}` tool with the `name` `{{ mount }}`: it names each source that did not start, and why.{% for name, text in said | items %}
+
+The instructions of the `{{ name }}` server:
+
+{{ text }}{% endfor %}

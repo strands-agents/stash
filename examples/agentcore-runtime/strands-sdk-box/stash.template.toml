@@ -1,0 +1,14 @@
+version = 1
+mount_point = "__RUNTIME_MOUNT_POINT__"
+
+[sources.memory]
+kind = "agentcore-memory"
+description = "Durable facts and prior research"
+arn = "${memoryArn}"
+auth = { sigv4 = {} }
+namespaces = ["/actor/${actorId}/*"]
+write.trajectory.actor = "${actorId}"
+
+[[sources.memory.prefetch]]
+from = "/actor/${actorId}/facts/*"
+limit = 20

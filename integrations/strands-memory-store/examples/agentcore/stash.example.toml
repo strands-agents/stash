@@ -1,0 +1,13 @@
+# Replace the region, account ID, and memory ID in the ARN before mounting.
+# The checked-in value is syntactically valid so config validation can run
+# without access to an AWS account.
+version = 1
+mount_point = "/tmp/stash-agentcore-example"
+
+[sources.agent-memory]
+kind = "agentcore-memory"
+arn = "arn:aws:bedrock-agentcore:us-east-1:123456789012:memory/example-memory-0123456789"
+auth = { sigv4 = {} }
+description = "Long-term memory for the AgentCore Strands example."
+write.trajectory.actor = "demo-user"
+namespaces = ["/actor/demo-user/*"]

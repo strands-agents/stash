@@ -1,0 +1,60 @@
+name: Stamp the version
+description: >-
+  Write the version of the release into a manifest, after the checkout and
+  before a build tool reads it. Each committed manifest holds the placeholder
+  0.0.0, so the dispatched version is the one source, as in
+  `strands-agents/shell`. Give one of `cargo`, `pyproject`, and `npm`.
+
+inputs:
+  version:
+    description: The version to write, such as 0.2.0.
+    required: true
+  cargo:
+    description: >-
+      `true` writes `[workspace.package]` of `Cargo.toml` and the workspace
+      crates of `Cargo.lock`, so a `--locked` build still works.
+    required: false
+    default: "false"
+  pyproject:
+    description: The path of a `pyproject.toml` whose `[project]` version to write.
+    required: false
+    default: ""
+  npm:
+    description: The folder of a `package.json` (and its `package-lock.json`) to write.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        V: ${{ inputs.version }}
+        CARGO: ${{ inputs.cargo }}
+        PYPROJECT: ${{ inputs.pyproject }}
+        NPM_DIR: ${{ inputs.npm }}
+      run: |
+        set -euo pipefail
+        if [ "$CARGO" = true ]; then
+          # The first `version` line after `[workspace.package]`, which each
+          # crate takes with `version.workspace = true`.
+          perl -0pi -e 's/(\[workspace\.package\]\n(?:[^\[\n][^\n]*\n)*?version = ")[^"]*"/${1}$ENV{V}"/' Cargo.toml
+          grep -A3 '^\[workspace.package\]' Cargo.toml | grep -qx "version = \"$V\"" \
+            || { echo "::error::Cargo.toml has no version $V under [workspace.package]"; exit 1; }
+          # Rewrites only the entries of the workspace crates.
+          cargo update --workspace
+          echo "Cargo.toml and Cargo.lock: $V"
+        fi
+        if [ -n "$PYPROJECT" ]; then
+          perl -0pi -e 's/(\[project\]\n(?:[^\[\n][^\n]*\n)*?version = ")[^"]*"/${1}$ENV{V}"/' "$PYPROJECT"
+          actual=$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["project"]["version"])' "$PYPROJECT")
+          [ "$actual" = "$V" ] || { echo "::error::$PYPROJECT has version $actual, expected $V"; exit 1; }
+          echo "$PYPROJECT: $V"
+        fi
+        if [ -n "$NPM_DIR" ]; then
+          (cd "$NPM_DIR" && npm version "$V" --no-git-tag-version --allow-same-version > /dev/null)
+          actual=$(jq -r .version "$NPM_DIR/package.json")
+          [ "$actual" = "$V" ] || { echo "::error::$NPM_DIR/package.json has version $actual, expected $V"; exit 1; }
+          echo "$NPM_DIR/package.json: $V"
+        fi

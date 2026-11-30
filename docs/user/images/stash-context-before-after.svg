@@ -1,0 +1,168 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="stash-context-before-after" viewBox="0 0 1048 588" width="1048" height="588" role="img" aria-label="Where an agent's context lives. Without Stash, everything goes into the context window: the tool result, the document, and the memory records, each in full, and compaction drops earlier detail. All of it is sent again on every step. When the session ends, nothing is carried over, and the next session's context window starts empty. With Stash, the context window holds previews of the tool result, the document, and the memory records, with room to work. Each preview names its file in the mount, which holds the full tool result, the full document, the memory records, and the agent's notes as ordinary files in one folder. The next session starts from those files, with a digest of the mount.">
+  <style>
+    :where(.stash-context-before-after) { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    :where(.stash-context-before-after .dg-bg), :where(.stash-context-before-after .dg-mask) { fill: #ffffff; }
+    :where(.stash-context-before-after .dg-zone) { fill: #f7f7f7; stroke: rgba(0, 0, 0, 0.16); stroke-width: 1; }
+    :where(.stash-context-before-after .dg-zone.is-boundary) { fill: none; stroke: #666464; stroke-dasharray: 4 4; }
+    :where(.stash-context-before-after .dg-mask.is-on-zone) { fill: #f7f7f7; }
+    :where(.stash-context-before-after .dg-node) { fill: #ffffff; stroke: #3d3b3b; stroke-width: 1; }
+    :where(.stash-context-before-after .dg-node.is-input) { fill: #f2f2f2; stroke: #666464; }
+    :where(.stash-context-before-after .dg-node.is-focal) { fill: #e8f3ee; stroke: #007a3d; }
+    :where(.stash-context-before-after .dg-node.is-event) { fill: #ededed; stroke: rgba(0, 0, 0, 0.4); }
+    :where(.stash-context-before-after .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-context-before-after .dg-badge) { fill: #000000; stroke: #000000; }
+    :where(.stash-context-before-after .dg-node.is-hub) { fill: #000000; stroke: #3d3b3b; }
+    :where(.stash-context-before-after .is-hub-text), :where(.stash-context-before-after .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-context-before-after .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-context-before-after .dg-msg) { fill: #3d3b3b; font-size: 12px; }
+    :where(.stash-context-before-after .dg-bar) { fill: rgba(0, 0, 0, 0.4); }
+    :where(.stash-context-before-after .dg-bar.is-ink) { fill: #000000; }
+    :where(.stash-context-before-after .dg-bar.is-accent) { fill: #007a3d; }
+    :where(.stash-context-before-after .dg-track) { fill: #ffffff; stroke: rgba(0, 0, 0, 0.4); stroke-width: 1; }
+    :where(.stash-context-before-after .dg-edge) { fill: none; stroke: #666464; stroke-width: 1.25; }
+    :where(.stash-context-before-after .dg-edge.is-accent) { stroke: #007a3d; stroke-width: 1.5; }
+    :where(.stash-context-before-after .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-context-before-after .dg-head) { fill: #666464; }
+    :where(.stash-context-before-after .dg-head.is-accent) { fill: #007a3d; }
+    :where(.stash-context-before-after .dg-name) { fill: #000000; font-size: 14px; font-weight: 600; }
+    :where(.stash-context-before-after .dg-sub) { fill: #666464; font-size: 12px; }
+    :where(.stash-context-before-after .dg-code), :where(.stash-context-before-after .dg-label), :where(.stash-context-before-after .dg-eyebrow) { fill: #666464; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-context-before-after .dg-code) { font-size: 11.5px; }
+    :where(.stash-context-before-after .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-context-before-after .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-context-before-after .dg-note) { fill: #666464; font-size: 12px; font-style: italic; }
+    :where(.stash-context-before-after .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-context-before-after .is-hub-text) { fill: #ffffff; }
+    :where(.stash-context-before-after .dg-label.is-accent), :where(.stash-context-before-after .is-focal-text) { fill: #007a3d; }
+    :where(.stash-context-before-after .dg-node.is-context) { fill: #fde2b4; stroke: #b35900; }
+    :where(.stash-context-before-after .dg-node.is-context-box) { stroke: #b35900; stroke-width: 1.5; }
+    :where(.stash-context-before-after .dg-edge.is-context) { stroke: #b35900; stroke-width: 1.5; }
+    :where(.stash-context-before-after .dg-head.is-context) { fill: #b35900; }
+    :where(.stash-context-before-after .is-context-text) { fill: #b35900; }
+    @media (prefers-color-scheme: dark) {
+    :where(.stash-context-before-after .dg-bg), :where(.stash-context-before-after .dg-mask) { fill: #000000; }
+    :where(.stash-context-before-after .dg-zone) { fill: #080808; stroke: rgba(255, 255, 255, 0.16); stroke-width: 1; }
+    :where(.stash-context-before-after .dg-zone.is-boundary) { fill: none; stroke: #999696; stroke-dasharray: 4 4; }
+    :where(.stash-context-before-after .dg-mask.is-on-zone) { fill: #080808; }
+    :where(.stash-context-before-after .dg-node) { fill: #000000; stroke: #c9c6c6; stroke-width: 1; }
+    :where(.stash-context-before-after .dg-node.is-input) { fill: #0d0d0d; stroke: #999696; }
+    :where(.stash-context-before-after .dg-node.is-focal) { fill: #00120a; stroke: #00cc60; }
+    :where(.stash-context-before-after .dg-node.is-event) { fill: #121212; stroke: rgba(255, 255, 255, 0.4); }
+    :where(.stash-context-before-after .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-context-before-after .dg-badge) { fill: #ffffff; stroke: #ffffff; }
+    :where(.stash-context-before-after .dg-node.is-hub) { fill: #2b2b2b; stroke: #c9c6c6; }
+    :where(.stash-context-before-after .is-hub-text), :where(.stash-context-before-after .dg-badge-text) { fill: #000000; }
+    :where(.stash-context-before-after .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-context-before-after .dg-msg) { fill: #c9c6c6; font-size: 12px; }
+    :where(.stash-context-before-after .dg-bar) { fill: rgba(255, 255, 255, 0.4); }
+    :where(.stash-context-before-after .dg-bar.is-ink) { fill: #ffffff; }
+    :where(.stash-context-before-after .dg-bar.is-accent) { fill: #00cc60; }
+    :where(.stash-context-before-after .dg-track) { fill: #000000; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1; }
+    :where(.stash-context-before-after .dg-edge) { fill: none; stroke: #999696; stroke-width: 1.25; }
+    :where(.stash-context-before-after .dg-edge.is-accent) { stroke: #00cc60; stroke-width: 1.5; }
+    :where(.stash-context-before-after .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-context-before-after .dg-head) { fill: #999696; }
+    :where(.stash-context-before-after .dg-head.is-accent) { fill: #00cc60; }
+    :where(.stash-context-before-after .dg-name) { fill: #ffffff; font-size: 14px; font-weight: 600; }
+    :where(.stash-context-before-after .dg-sub) { fill: #999696; font-size: 12px; }
+    :where(.stash-context-before-after .dg-code), :where(.stash-context-before-after .dg-label), :where(.stash-context-before-after .dg-eyebrow) { fill: #999696; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-context-before-after .dg-code) { font-size: 11.5px; }
+    :where(.stash-context-before-after .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-context-before-after .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-context-before-after .dg-note) { fill: #999696; font-size: 12px; font-style: italic; }
+    :where(.stash-context-before-after .dg-badge-text) { fill: #000000; }
+    :where(.stash-context-before-after .is-hub-text) { fill: #ffffff; }
+    :where(.stash-context-before-after .dg-label.is-accent), :where(.stash-context-before-after .is-focal-text) { fill: #00cc60; }
+    :where(.stash-context-before-after .dg-node.is-context) { fill: #3b2a0d; stroke: #f5a524; }
+    :where(.stash-context-before-after .dg-node.is-context-box) { stroke: #f5a524; stroke-width: 1.5; }
+    :where(.stash-context-before-after .dg-edge.is-context) { stroke: #f5a524; stroke-width: 1.5; }
+    :where(.stash-context-before-after .dg-head.is-context) { fill: #f5a524; }
+    :where(.stash-context-before-after .is-context-text) { fill: #f5a524; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-accent" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-context" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-context" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+  </defs>
+  <rect class="dg-bg" width="1048" height="588"/>
+  <!-- Type: before/after pair. Story: without Stash every result rides in the window and is lost at session end; with Stash the window holds previews, the mount keeps full results, and the next session starts from it. -->
+  <rect class="dg-zone" x="16" y="16" width="500" height="520" rx="8"/>
+  <text class="dg-name" x="36" y="48">Without Stash</text>
+  <text class="dg-sub" x="36" y="68">Everything goes into the context window</text>
+  <text class="dg-eyebrow" x="36" y="100">THIS SESSION</text>
+  <text class="dg-eyebrow" x="336" y="100">NEXT SESSION</text>
+  <path class="dg-edge" d="M236,250 H334" marker-end="url(#arrow)"/>
+  <text class="dg-label" x="286" y="239" text-anchor="middle">SESSION ENDS</text>
+  <rect class="dg-node is-context-box" x="36" y="108" width="200" height="284" rx="6"/>
+  <text class="dg-name is-context-text" x="52" y="132">Context window</text>
+  <rect class="dg-node is-context-box" x="336" y="108" width="160" height="284" rx="6"/>
+  <text class="dg-name is-context-text" x="352" y="132">Context window</text>
+  <rect class="dg-zone" x="532" y="16" width="500" height="520" rx="8"/>
+  <text class="dg-name" x="552" y="48">With Stash</text>
+  <text class="dg-sub" x="552" y="68">Previews in the context window, full results on disk</text>
+  <text class="dg-eyebrow" x="552" y="100">THIS SESSION</text>
+  <text class="dg-eyebrow" x="852" y="100">NEXT SESSION</text>
+  <path class="dg-edge" d="M752,250 H850" marker-end="url(#arrow)"/>
+  <text class="dg-label" x="802" y="239" text-anchor="middle">SESSION ENDS</text>
+  <rect class="dg-node is-context-box" x="552" y="108" width="200" height="284" rx="6"/>
+  <text class="dg-name is-context-text" x="568" y="132">Context window</text>
+  <rect class="dg-node is-context-box" x="852" y="108" width="160" height="284" rx="6"/>
+  <text class="dg-name is-context-text" x="868" y="132">Context window</text>
+  <text class="dg-label" x="220" y="132" text-anchor="end">FULL</text>
+  <rect class="dg-node is-optional" x="52" y="148" width="168" height="44" rx="6"/>
+  <text class="dg-msg" x="136" y="166" text-anchor="middle">Earlier detail:</text>
+  <text class="dg-msg" x="136" y="182" text-anchor="middle">dropped by compaction</text>
+  <rect class="dg-node is-context" x="52" y="204" width="168" height="64" rx="6"/>
+  <text class="dg-msg" x="136" y="240" text-anchor="middle">Tool result, in full</text>
+  <rect class="dg-node is-context" x="52" y="280" width="168" height="48" rx="6"/>
+  <text class="dg-msg" x="136" y="308" text-anchor="middle">Document, in full</text>
+  <rect class="dg-node is-context" x="52" y="340" width="168" height="40" rx="6"/>
+  <text class="dg-msg" x="136" y="364" text-anchor="middle">Memory records, in full</text>
+  <text class="dg-note" x="416" y="254" text-anchor="middle">starts empty</text>
+  <text class="dg-sub" x="36" y="420">All of it is sent again on every step.</text>
+  <rect class="dg-node is-optional" x="36" y="440" width="460" height="76" rx="6"/>
+  <text class="dg-name" x="266" y="472" text-anchor="middle">Carried over: nothing</text>
+  <text class="dg-sub" x="266" y="492" text-anchor="middle">When the session ends, what the agent learned is gone.</text>
+  <rect class="dg-node is-context" x="568" y="148" width="168" height="40" rx="6"/>
+  <text class="dg-msg" x="652" y="172" text-anchor="middle">Tool result: preview</text>
+  <rect class="dg-node is-context" x="568" y="200" width="168" height="40" rx="6"/>
+  <text class="dg-msg" x="652" y="224" text-anchor="middle">Document: preview</text>
+  <rect class="dg-node is-context" x="568" y="252" width="168" height="40" rx="6"/>
+  <text class="dg-msg" x="652" y="276" text-anchor="middle">Memory records: preview</text>
+  <text class="dg-note" x="652" y="344" text-anchor="middle">room to work</text>
+  <rect class="dg-node is-context" x="868" y="148" width="128" height="44" rx="6"/>
+  <text class="dg-msg" x="932" y="166" text-anchor="middle">Digest of</text>
+  <text class="dg-msg" x="932" y="182" text-anchor="middle">the mount</text>
+  <path class="dg-edge is-dashed" d="M652,392 V426" marker-end="url(#arrow)"/>
+  <text class="dg-msg" x="660" y="414">each preview names its file</text>
+  <path class="dg-edge is-accent" d="M932,428 V394" marker-end="url(#arrow-accent)"/>
+  <text class="dg-label is-accent" x="940" y="414">HYDRATES</text>
+  <rect class="dg-node is-focal" x="552" y="428" width="460" height="96" rx="6"/>
+  <text class="dg-name is-focal-text" x="568" y="452">The mount</text>
+  <text class="dg-sub" x="668" y="452">ordinary files in one folder</text>
+  <rect class="dg-node" x="568" y="464" width="100" height="48" rx="6"/>
+  <text class="dg-msg" x="618" y="484" text-anchor="middle">Tool result,</text>
+  <text class="dg-msg" x="618" y="500" text-anchor="middle">in full</text>
+  <rect class="dg-node" x="680" y="464" width="100" height="48" rx="6"/>
+  <text class="dg-msg" x="730" y="484" text-anchor="middle">Document,</text>
+  <text class="dg-msg" x="730" y="500" text-anchor="middle">in full</text>
+  <rect class="dg-node" x="792" y="464" width="100" height="48" rx="6"/>
+  <text class="dg-msg" x="842" y="484" text-anchor="middle">Memory</text>
+  <text class="dg-msg" x="842" y="500" text-anchor="middle">records</text>
+  <rect class="dg-node" x="904" y="464" width="100" height="48" rx="6"/>
+  <text class="dg-msg" x="954" y="484" text-anchor="middle">The agent's</text>
+  <text class="dg-msg" x="954" y="500" text-anchor="middle">notes</text>
+  <rect class="dg-node is-context" x="16" y="556" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="40" y="569">In the context window: sent to the model on every step</text>
+  <rect class="dg-node is-focal" x="420" y="556" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="444" y="569">On disk, in the mount</text>
+  <rect class="dg-node is-optional" x="600" y="556" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="624" y="569">Lost</text>
+</svg>

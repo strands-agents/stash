@@ -1,0 +1,22 @@
+version = 1
+harnesses = ["claude"]
+
+[sources.memory]
+kind = "agentcore-memory"
+description = "Durable facts and prior work for this Claude session"
+arn = "${memoryArn}"
+auth = { sigv4 = {} }
+write.trajectory.actor = "${actorId}"
+namespaces = ["/actor/${actorId}/*"]
+
+[[sources.memory.prefetch]]
+from = "/actor/${actorId}/facts/*"
+limit = 20
+
+[sources.web]
+kind = "gateway.web-search"
+description = "Current public information through AgentCore Gateway"
+gateway_url = "${gatewayUrl}"
+target = "${gatewayTarget}"
+auth = { sigv4 = {} }
+fetch_pages = true

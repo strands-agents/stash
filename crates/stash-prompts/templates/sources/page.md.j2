@@ -1,0 +1,23 @@
+{#- The `_sources/<name>.md` page of a source that started. Each section shows
+    only what the source can do. -#}
+# {{ name }}
+
+{% if description %}{{ description }}
+
+{% endif %}Type: {{ kind }}
+Path: /{{ root }}/
+{% if facts is not none %}{{ facts }}
+{% endif %}
+{% if show_tools %}{% if tools %}Tools, with their required arguments. Before the first call of a tool with optional arguments, read its schema.
+{% for tool in tools %}- {{ tool.name }}({{ tool.arguments }}){% if tool.description is not none %} — {{ tool.description }}{% endif %}{% if tool.file is not none %} ({{ tool.file }}){% endif %}
+{% endfor %}{% else %}The source listed no tools when the mount started. A tool that it adds later shows only after the mount starts again.
+{% endif %}
+{% endif %}{% if can_search and not can_list %}Query-driven: this source is empty until you search it.
+
+{% endif %}{% if can_list or tools or can_search %}## Access
+
+{% if can_list %}Files: browse and grep them at {{ mount_point }}/{{ root }}/
+{% elif tools %}Files: the saved results of its tools are at {{ mount_point }}/{{ root }}/
+{% endif %}{% if can_search %}Search: supported. Search path: '/{{ root }}/*'. It fetches more from the source into the files. Use it when the files do not hold enough.{% if tools %} Prefer it to a tool of this source that does the same job.{% endif %}
+{% endif %}{% if tools %}Tools: listed above. Call one only when the task needs it.
+{% endif %}{% endif %}

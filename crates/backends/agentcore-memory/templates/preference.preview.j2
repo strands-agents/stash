@@ -1,0 +1,22 @@
+{# The context and the preference, without the categories. #}
+{% filter trim %}
+{% set preference = text | fromjson %}
+{% set laid_out %}
+{% if preference is mapping %}
+    {% for field, heading in [("context", "Context"), ("preference", "Preference")] %}
+        {% set value = preference[field] | default(none) %}
+        {% if value is string and value | trim %}
+## {{ heading }}
+
+{{ value | trim }}
+
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{% endset %}
+{% if laid_out | trim %}
+{{ laid_out | trim }}
+{% else %}
+{% with fetched_at = none, metadata = none %}{% include "body" %}{% endwith %}
+{% endif %}
+{% endfilter %}

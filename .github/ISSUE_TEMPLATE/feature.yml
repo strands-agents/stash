@@ -1,0 +1,38 @@
+name: Feature
+description: A result that needs two or more pull requests. Its Task sub-issues hold the work.
+title: "feat(<scope>): <the result>"
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The title is a Conventional Commits subject, for example `feat(cli)!: group the verbs into sub-commands`. Use `!` when the Feature moves a surface in the `AGENTS.md` STOP table.
+        A maintainer splits the Feature into Task sub-issues, and links their order.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong today, and what it costs.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: What is true when each sub-issue is done. A reader can check each line.
+    validations:
+      required: true
+  - type: textarea
+    id: interfaces
+    attributes:
+      label: Interfaces
+      description: Each surface in the AGENTS.md STOP table that the Feature moves, and what breaks. Write "None" if no surface moves.
+      value: None
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What the Feature does not do, and why. Write "None" if nothing.
+      value: None

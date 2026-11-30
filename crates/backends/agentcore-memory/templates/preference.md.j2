@@ -1,0 +1,34 @@
+{# A preference, which the user-preference strategy stores as JSON. #}
+{% set preference = text | fromjson %}
+{% set laid_out %}
+{% if preference is mapping %}
+    {% for field, heading in [("context", "Context"), ("preference", "Preference")] %}
+        {% set value = preference[field] | default(none) %}
+        {% if value is string and value | trim %}
+## {{ heading }}
+
+{{ value | trim }}
+
+        {% endif %}
+    {% endfor %}
+    {% set categories = preference.categories | default(none) %}
+    {% set categories = (categories | select("string") | map("trim") | select | list) if categories is sequence else [] %}
+    {% if categories %}
+## Categories
+
+        {% for category in categories %}
+- {{ category | replace("\n", "\n  ") }}
+        {% endfor %}
+    {% endif %}
+{% endif %}
+{% endset %}
+{% if laid_out | trim %}{{ laid_out | trim }}{% else %}{{ text }}{% endif %}
+{% if fetched_at or metadata +%}
+
+````yaml
+{% if fetched_at and "stash-fetched-at" not in (metadata or {}) %}
+stash-fetched-at: "{{ fetched_at }}"
+{% endif %}
+{% if metadata %}
+{{ metadata | yaml }}{% endif %}````
+{% endif %}

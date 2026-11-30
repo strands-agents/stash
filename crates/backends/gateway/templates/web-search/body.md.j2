@@ -1,0 +1,18 @@
+Source: {{ url }}
+{% if published_date %}
+Published: {{ published_date }}
+{% endif %}
+Fetched: {{ fetched_at }}
+
+{% if page %}
+{{ page }}
+{%- else %}
+{{ (title or url) | split | join(" ") }}
+
+{% for passage in passages %}
+{{ passage }}
+{% if not loop.last %}
+
+{% endif %}
+{% endfor %}
+{% endif %}

@@ -1,0 +1,12 @@
+{# The title, then the sentences of the passages that match the query best,
+   also when the file holds the page. Each tier has the budget of a
+   knowledge-base passage: up to 1,200 characters at the top. #}
+{% set text = passages | join(" ") %}
+{{ (title or url) | split | join(" ") }}
+{% if tier == "top" %}
+{{ text | excerpt(terms, 1200) -}}
+{% elif tier == "middle" %}
+{{ text | excerpt(terms, 150) -}}
+{% else %}
+{{ text | excerpt(terms, 100) -}}
+{% endif %}

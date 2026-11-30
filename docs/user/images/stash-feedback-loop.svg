@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="stash-feedback-loop" viewBox="0 0 720 128" width="720" height="128" role="img" aria-label="A feedback loop. At the end of each turn, Stash captures the turn to a queue on disk. It sends each saved turn to each writable source, which turns it into records. The next session reads those records back from the mount.">
+  <!-- Type: loop. Story: what one session sends, the next session reads back. -->
+  <style>
+    :where(.stash-feedback-loop) { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    :where(.stash-feedback-loop .dg-bg), :where(.stash-feedback-loop .dg-mask) { fill: #ffffff; }
+    :where(.stash-feedback-loop .dg-zone) { fill: #f7f7f7; stroke: rgba(0, 0, 0, 0.16); stroke-width: 1; }
+    :where(.stash-feedback-loop .dg-zone.is-boundary) { fill: none; stroke: #666464; stroke-dasharray: 4 4; }
+    :where(.stash-feedback-loop .dg-mask.is-on-zone) { fill: #f7f7f7; }
+    :where(.stash-feedback-loop .dg-node) { fill: #ffffff; stroke: #3d3b3b; stroke-width: 1; }
+    :where(.stash-feedback-loop .dg-node.is-input) { fill: #f2f2f2; stroke: #666464; }
+    :where(.stash-feedback-loop .dg-node.is-focal) { fill: #e8f3ee; stroke: #007a3d; }
+    :where(.stash-feedback-loop .dg-node.is-event) { fill: #ededed; stroke: rgba(0, 0, 0, 0.4); }
+    :where(.stash-feedback-loop .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-feedback-loop .dg-badge) { fill: #000000; stroke: #000000; }
+    :where(.stash-feedback-loop .dg-node.is-hub) { fill: #000000; stroke: #3d3b3b; }
+    :where(.stash-feedback-loop .is-hub-text), :where(.stash-feedback-loop .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-feedback-loop .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-feedback-loop .dg-msg) { fill: #3d3b3b; font-size: 12px; }
+    :where(.stash-feedback-loop .dg-bar) { fill: rgba(0, 0, 0, 0.4); }
+    :where(.stash-feedback-loop .dg-bar.is-ink) { fill: #000000; }
+    :where(.stash-feedback-loop .dg-bar.is-accent) { fill: #007a3d; }
+    :where(.stash-feedback-loop .dg-track) { fill: #ffffff; stroke: rgba(0, 0, 0, 0.4); stroke-width: 1; }
+    :where(.stash-feedback-loop .dg-edge) { fill: none; stroke: #666464; stroke-width: 1.25; }
+    :where(.stash-feedback-loop .dg-edge.is-accent) { stroke: #007a3d; stroke-width: 1.5; }
+    :where(.stash-feedback-loop .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-feedback-loop .dg-head) { fill: #666464; }
+    :where(.stash-feedback-loop .dg-head.is-accent) { fill: #007a3d; }
+    :where(.stash-feedback-loop .dg-name) { fill: #000000; font-size: 14px; font-weight: 600; }
+    :where(.stash-feedback-loop .dg-sub) { fill: #666464; font-size: 12px; }
+    :where(.stash-feedback-loop .dg-code), :where(.stash-feedback-loop .dg-label), :where(.stash-feedback-loop .dg-eyebrow) { fill: #666464; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-feedback-loop .dg-code) { font-size: 11.5px; }
+    :where(.stash-feedback-loop .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-feedback-loop .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-feedback-loop .dg-note) { fill: #666464; font-size: 12px; font-style: italic; }
+    :where(.stash-feedback-loop .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-feedback-loop .is-hub-text) { fill: #ffffff; }
+    :where(.stash-feedback-loop .dg-label.is-accent), :where(.stash-feedback-loop .is-focal-text) { fill: #007a3d; }
+    @media (prefers-color-scheme: dark) {
+    :where(.stash-feedback-loop .dg-bg), :where(.stash-feedback-loop .dg-mask) { fill: #000000; }
+    :where(.stash-feedback-loop .dg-zone) { fill: #080808; stroke: rgba(255, 255, 255, 0.16); stroke-width: 1; }
+    :where(.stash-feedback-loop .dg-zone.is-boundary) { fill: none; stroke: #999696; stroke-dasharray: 4 4; }
+    :where(.stash-feedback-loop .dg-mask.is-on-zone) { fill: #080808; }
+    :where(.stash-feedback-loop .dg-node) { fill: #000000; stroke: #c9c6c6; stroke-width: 1; }
+    :where(.stash-feedback-loop .dg-node.is-input) { fill: #0d0d0d; stroke: #999696; }
+    :where(.stash-feedback-loop .dg-node.is-focal) { fill: #00120a; stroke: #00cc60; }
+    :where(.stash-feedback-loop .dg-node.is-event) { fill: #121212; stroke: rgba(255, 255, 255, 0.4); }
+    :where(.stash-feedback-loop .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-feedback-loop .dg-badge) { fill: #ffffff; stroke: #ffffff; }
+    :where(.stash-feedback-loop .dg-node.is-hub) { fill: #2b2b2b; stroke: #c9c6c6; }
+    :where(.stash-feedback-loop .is-hub-text), :where(.stash-feedback-loop .dg-badge-text) { fill: #000000; }
+    :where(.stash-feedback-loop .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-feedback-loop .dg-msg) { fill: #c9c6c6; font-size: 12px; }
+    :where(.stash-feedback-loop .dg-bar) { fill: rgba(255, 255, 255, 0.4); }
+    :where(.stash-feedback-loop .dg-bar.is-ink) { fill: #ffffff; }
+    :where(.stash-feedback-loop .dg-bar.is-accent) { fill: #00cc60; }
+    :where(.stash-feedback-loop .dg-track) { fill: #000000; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1; }
+    :where(.stash-feedback-loop .dg-edge) { fill: none; stroke: #999696; stroke-width: 1.25; }
+    :where(.stash-feedback-loop .dg-edge.is-accent) { stroke: #00cc60; stroke-width: 1.5; }
+    :where(.stash-feedback-loop .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-feedback-loop .dg-head) { fill: #999696; }
+    :where(.stash-feedback-loop .dg-head.is-accent) { fill: #00cc60; }
+    :where(.stash-feedback-loop .dg-name) { fill: #ffffff; font-size: 14px; font-weight: 600; }
+    :where(.stash-feedback-loop .dg-sub) { fill: #999696; font-size: 12px; }
+    :where(.stash-feedback-loop .dg-code), :where(.stash-feedback-loop .dg-label), :where(.stash-feedback-loop .dg-eyebrow) { fill: #999696; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-feedback-loop .dg-code) { font-size: 11.5px; }
+    :where(.stash-feedback-loop .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-feedback-loop .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-feedback-loop .dg-note) { fill: #999696; font-size: 12px; font-style: italic; }
+    :where(.stash-feedback-loop .dg-badge-text) { fill: #000000; }
+    :where(.stash-feedback-loop .is-hub-text) { fill: #ffffff; }
+    :where(.stash-feedback-loop .dg-label.is-accent), :where(.stash-feedback-loop .is-focal-text) { fill: #00cc60; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-accent" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+  </defs>
+  <rect class="dg-bg" width="720" height="128"/>
+
+  <!-- Edges -->
+  <path class="dg-edge" d="M200,48 H262" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M448,48 H518" marker-end="url(#arrow)"/>
+  <path class="dg-edge is-accent is-dashed" d="M612,80 V104 Q612,112 604,112 H116 Q108,112 108,104 V82" marker-end="url(#arrow-accent)"/>
+
+  <!-- Edge labels -->
+  <text class="dg-label" x="232" y="37" text-anchor="middle">CAPTURE</text>
+  <text class="dg-label" x="484" y="37" text-anchor="middle">SEND</text>
+  <rect class="dg-mask" x="324" y="92" width="72" height="12" rx="2"/>
+  <text class="dg-label is-accent" x="360" y="101" text-anchor="middle">READ BACK</text>
+
+  <!-- Nodes -->
+  <rect class="dg-node" x="16" y="16" width="184" height="64" rx="6"/>
+  <text class="dg-name" x="108" y="45" text-anchor="middle">Agent session</text>
+  <text class="dg-sub" x="108" y="63" text-anchor="middle">turns and notes</text>
+
+  <rect class="dg-node" x="264" y="16" width="184" height="64" rx="6"/>
+  <text class="dg-name" x="356" y="45" text-anchor="middle">Queue on disk</text>
+  <text class="dg-sub" x="356" y="63" text-anchor="middle">keeps each turn</text>
+
+  <rect class="dg-node is-focal" x="520" y="16" width="184" height="64" rx="6"/>
+  <text class="dg-name is-focal-text" x="612" y="45" text-anchor="middle">Writable source</text>
+  <text class="dg-sub" x="612" y="63" text-anchor="middle">turns them into records</text>
+</svg>

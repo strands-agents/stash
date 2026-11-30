@@ -1,0 +1,12 @@
+{# A note can be long. A search hit shows the sentences that match the query
+   best, in the budget of its tier, as a knowledge-base passage does. Outside a
+   search, the preview is the whole text. #}
+{% if tier == "top" %}
+{{ text | excerpt(terms, 1200) -}}
+{% elif tier == "middle" %}
+{{ text | excerpt(terms, 150) -}}
+{% elif tier == "low" %}
+{{ text | excerpt(terms, 100) -}}
+{% else %}
+{{ text -}}
+{% endif %}

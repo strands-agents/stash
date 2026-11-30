@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="stash-how-it-fits" viewBox="0 0 1048 596" width="1048" height="596" role="img" aria-label="How Strands Stash fits together. Where your agent runs, on a laptop, in a container, or in an AgentCore Runtime session, are the agent (Claude Code, Codex, Kiro, or a Strands agent), the mount, and the Stash daemon. 1, the agent reads the mount with ls, grep, cat, and jq; a read never calls a source. 2, the agent asks the daemon to search, call a tool, or save a note. 3, the daemon returns a preview to the agent and writes the full results to the mount as files. 4, each turn goes to the daemon through hooks, and the daemon can write it back to AgentCore Memory. The sources keep the data: AgentCore Memory, AgentCore Gateway with Amazon Bedrock Knowledge Bases, web search, and AWS Context, MCP servers, and other stores through plugins.">
+  <style>
+    :where(.stash-how-it-fits) { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    :where(.stash-how-it-fits .dg-bg), :where(.stash-how-it-fits .dg-mask) { fill: #ffffff; }
+    :where(.stash-how-it-fits .dg-zone) { fill: #f7f7f7; stroke: rgba(0, 0, 0, 0.16); stroke-width: 1; }
+    :where(.stash-how-it-fits .dg-zone.is-boundary) { fill: none; stroke: #666464; stroke-dasharray: 4 4; }
+    :where(.stash-how-it-fits .dg-mask.is-on-zone) { fill: #f7f7f7; }
+    :where(.stash-how-it-fits .dg-node) { fill: #ffffff; stroke: #3d3b3b; stroke-width: 1; }
+    :where(.stash-how-it-fits .dg-node.is-input) { fill: #f2f2f2; stroke: #666464; }
+    :where(.stash-how-it-fits .dg-node.is-focal) { fill: #e8f3ee; stroke: #007a3d; }
+    :where(.stash-how-it-fits .dg-node.is-event) { fill: #ededed; stroke: rgba(0, 0, 0, 0.4); }
+    :where(.stash-how-it-fits .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-how-it-fits .dg-badge) { fill: #000000; stroke: #000000; }
+    :where(.stash-how-it-fits .dg-node.is-hub) { fill: #000000; stroke: #3d3b3b; }
+    :where(.stash-how-it-fits .is-hub-text), :where(.stash-how-it-fits .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-how-it-fits .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-how-it-fits .dg-msg) { fill: #3d3b3b; font-size: 12px; }
+    :where(.stash-how-it-fits .dg-bar) { fill: rgba(0, 0, 0, 0.4); }
+    :where(.stash-how-it-fits .dg-bar.is-ink) { fill: #000000; }
+    :where(.stash-how-it-fits .dg-bar.is-accent) { fill: #007a3d; }
+    :where(.stash-how-it-fits .dg-track) { fill: #ffffff; stroke: rgba(0, 0, 0, 0.4); stroke-width: 1; }
+    :where(.stash-how-it-fits .dg-edge) { fill: none; stroke: #666464; stroke-width: 1.25; }
+    :where(.stash-how-it-fits .dg-edge.is-accent) { stroke: #007a3d; stroke-width: 1.5; }
+    :where(.stash-how-it-fits .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-how-it-fits .dg-head) { fill: #666464; }
+    :where(.stash-how-it-fits .dg-head.is-accent) { fill: #007a3d; }
+    :where(.stash-how-it-fits .dg-name) { fill: #000000; font-size: 14px; font-weight: 600; }
+    :where(.stash-how-it-fits .dg-sub) { fill: #666464; font-size: 12px; }
+    :where(.stash-how-it-fits .dg-code), :where(.stash-how-it-fits .dg-label), :where(.stash-how-it-fits .dg-eyebrow) { fill: #666464; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-how-it-fits .dg-code) { font-size: 11.5px; }
+    :where(.stash-how-it-fits .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-how-it-fits .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-how-it-fits .dg-note) { fill: #666464; font-size: 12px; font-style: italic; }
+    :where(.stash-how-it-fits .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-how-it-fits .is-hub-text) { fill: #ffffff; }
+    :where(.stash-how-it-fits .dg-label.is-accent), :where(.stash-how-it-fits .is-focal-text) { fill: #007a3d; }
+    :where(.stash-how-it-fits .dg-node.is-context) { fill: #fde2b4; stroke: #b35900; }
+    :where(.stash-how-it-fits .dg-node.is-context-box) { stroke: #b35900; stroke-width: 1.5; }
+    :where(.stash-how-it-fits .dg-edge.is-context) { stroke: #b35900; stroke-width: 1.5; }
+    :where(.stash-how-it-fits .dg-head.is-context) { fill: #b35900; }
+    :where(.stash-how-it-fits .is-context-text) { fill: #b35900; }
+    @media (prefers-color-scheme: dark) {
+    :where(.stash-how-it-fits .dg-bg), :where(.stash-how-it-fits .dg-mask) { fill: #000000; }
+    :where(.stash-how-it-fits .dg-zone) { fill: #080808; stroke: rgba(255, 255, 255, 0.16); stroke-width: 1; }
+    :where(.stash-how-it-fits .dg-zone.is-boundary) { fill: none; stroke: #999696; stroke-dasharray: 4 4; }
+    :where(.stash-how-it-fits .dg-mask.is-on-zone) { fill: #080808; }
+    :where(.stash-how-it-fits .dg-node) { fill: #000000; stroke: #c9c6c6; stroke-width: 1; }
+    :where(.stash-how-it-fits .dg-node.is-input) { fill: #0d0d0d; stroke: #999696; }
+    :where(.stash-how-it-fits .dg-node.is-focal) { fill: #00120a; stroke: #00cc60; }
+    :where(.stash-how-it-fits .dg-node.is-event) { fill: #121212; stroke: rgba(255, 255, 255, 0.4); }
+    :where(.stash-how-it-fits .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-how-it-fits .dg-badge) { fill: #ffffff; stroke: #ffffff; }
+    :where(.stash-how-it-fits .dg-node.is-hub) { fill: #2b2b2b; stroke: #c9c6c6; }
+    :where(.stash-how-it-fits .is-hub-text), :where(.stash-how-it-fits .dg-badge-text) { fill: #000000; }
+    :where(.stash-how-it-fits .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-how-it-fits .dg-msg) { fill: #c9c6c6; font-size: 12px; }
+    :where(.stash-how-it-fits .dg-bar) { fill: rgba(255, 255, 255, 0.4); }
+    :where(.stash-how-it-fits .dg-bar.is-ink) { fill: #ffffff; }
+    :where(.stash-how-it-fits .dg-bar.is-accent) { fill: #00cc60; }
+    :where(.stash-how-it-fits .dg-track) { fill: #000000; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1; }
+    :where(.stash-how-it-fits .dg-edge) { fill: none; stroke: #999696; stroke-width: 1.25; }
+    :where(.stash-how-it-fits .dg-edge.is-accent) { stroke: #00cc60; stroke-width: 1.5; }
+    :where(.stash-how-it-fits .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-how-it-fits .dg-head) { fill: #999696; }
+    :where(.stash-how-it-fits .dg-head.is-accent) { fill: #00cc60; }
+    :where(.stash-how-it-fits .dg-name) { fill: #ffffff; font-size: 14px; font-weight: 600; }
+    :where(.stash-how-it-fits .dg-sub) { fill: #999696; font-size: 12px; }
+    :where(.stash-how-it-fits .dg-code), :where(.stash-how-it-fits .dg-label), :where(.stash-how-it-fits .dg-eyebrow) { fill: #999696; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-how-it-fits .dg-code) { font-size: 11.5px; }
+    :where(.stash-how-it-fits .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-how-it-fits .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-how-it-fits .dg-note) { fill: #999696; font-size: 12px; font-style: italic; }
+    :where(.stash-how-it-fits .dg-badge-text) { fill: #000000; }
+    :where(.stash-how-it-fits .is-hub-text) { fill: #ffffff; }
+    :where(.stash-how-it-fits .dg-label.is-accent), :where(.stash-how-it-fits .is-focal-text) { fill: #00cc60; }
+    :where(.stash-how-it-fits .dg-node.is-context) { fill: #3b2a0d; stroke: #f5a524; }
+    :where(.stash-how-it-fits .dg-node.is-context-box) { stroke: #f5a524; stroke-width: 1.5; }
+    :where(.stash-how-it-fits .dg-edge.is-context) { stroke: #f5a524; stroke-width: 1.5; }
+    :where(.stash-how-it-fits .dg-head.is-context) { fill: #f5a524; }
+    :where(.stash-how-it-fits .is-context-text) { fill: #f5a524; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-accent" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-context" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-context" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+  </defs>
+  <rect class="dg-bg" width="1048" height="596"/>
+  <!-- Type: architecture with boundary. Story: the agent reads the mount; when it needs more, the daemon calls a source, writes full results to the mount, and returns a preview. -->
+  <rect class="dg-zone" x="16" y="16" width="640" height="524" rx="8"/>
+  <text class="dg-eyebrow" x="32" y="40">WHERE YOUR AGENT RUNS</text>
+  <text class="dg-sub" x="32" y="60">a laptop, a container, or an AgentCore Runtime session</text>
+  <text class="dg-eyebrow" x="688" y="40">SOURCES</text>
+  <text class="dg-sub" x="688" y="60">they keep the data</text>
+  <path class="dg-edge" d="M256,108 H502" marker-end="url(#arrow)"/>
+  <circle class="dg-badge" cx="280" cy="92" r="10"/>
+  <text class="dg-badge-text" x="280" y="96" text-anchor="middle">2</text>
+  <text class="dg-msg" x="296" y="96">search, call a tool, save a note</text>
+  <path class="dg-edge is-context" d="M504,140 H258" marker-end="url(#arrow-context)"/>
+  <circle class="dg-badge" cx="280" cy="124" r="10"/>
+  <text class="dg-badge-text" x="280" y="128" text-anchor="middle">3</text>
+  <text class="dg-msg" x="296" y="128">a preview</text>
+  <path class="dg-edge is-dashed" d="M256,172 H502" marker-end="url(#arrow)"/>
+  <circle class="dg-badge" cx="280" cy="156" r="10"/>
+  <text class="dg-badge-text" x="280" y="160" text-anchor="middle">4</text>
+  <text class="dg-msg" x="296" y="160">each turn, through hooks</text>
+  <path class="dg-edge" d="M120,180 V350" marker-end="url(#arrow)"/>
+  <circle class="dg-badge" cx="140" cy="240" r="10"/>
+  <text class="dg-badge-text" x="140" y="244" text-anchor="middle">1</text>
+  <text class="dg-code" x="156" y="244">ls, grep, cat, jq</text>
+  <text class="dg-sub" x="130" y="268">a read never calls a source</text>
+  <path class="dg-edge is-accent" d="M504,480 H314" marker-end="url(#arrow-accent)"/>
+  <circle class="dg-badge" cx="330" cy="464" r="10"/>
+  <text class="dg-badge-text" x="330" y="468" text-anchor="middle">3</text>
+  <text class="dg-msg" x="346" y="468">full results, as files</text>
+  <path class="dg-edge" d="M640,104 H686" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M640,268 H686" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M640,412 H686" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M640,488 H686" marker-end="url(#arrow)"/>
+  <path class="dg-edge is-dashed" d="M640,132 H686" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M864,196 H886" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M864,268 H886" marker-end="url(#arrow)"/>
+  <path class="dg-edge" d="M864,340 H886" marker-end="url(#arrow)"/>
+  <rect class="dg-node" x="40" y="84" width="216" height="96" rx="6"/>
+  <text class="dg-name" x="56" y="112">Agent</text>
+  <text class="dg-sub" x="56" y="136">Claude Code, Codex, Kiro,</text>
+  <text class="dg-sub" x="56" y="154">or a Strands agent</text>
+  <rect class="dg-node is-focal" x="40" y="352" width="272" height="164" rx="6"/>
+  <text class="dg-name is-focal-text" x="56" y="376">The mount</text>
+  <text class="dg-sub" x="56" y="396">ordinary files in one folder</text>
+  <text class="dg-code" x="56" y="428">agentcore-memory/</text>
+  <text class="dg-code" x="56" y="450">gateway/</text>
+  <text class="dg-code" x="176" y="450">mcp/</text>
+  <text class="dg-code" x="56" y="472">local/</text>
+  <text class="dg-code" x="176" y="472">_sources/</text>
+  <rect class="dg-node is-hub" x="504" y="84" width="136" height="432" rx="6"/>
+  <text class="dg-name is-hub-text" x="572" y="292" text-anchor="middle">Stash daemon</text>
+  <text class="dg-sub is-hub-text" x="572" y="312" text-anchor="middle">a small</text>
+  <text class="dg-sub is-hub-text" x="572" y="328" text-anchor="middle">local process</text>
+  <circle class="dg-badge" cx="663" cy="132" r="10"/>
+  <text class="dg-badge-text" x="663" y="136" text-anchor="middle">4</text>
+  <rect class="dg-node is-input" x="688" y="84" width="176" height="64" rx="6"/>
+  <text class="dg-name" x="776" y="121" text-anchor="middle">AgentCore Memory</text>
+  <rect class="dg-node is-input" x="688" y="172" width="176" height="192" rx="6"/>
+  <text class="dg-name" x="776" y="273" text-anchor="middle">AgentCore Gateway</text>
+  <rect class="dg-node is-input" x="888" y="172" width="144" height="48" rx="6"/>
+  <text class="dg-sub" x="960" y="192" text-anchor="middle">Amazon Bedrock</text>
+  <text class="dg-msg" x="960" y="208" text-anchor="middle">Knowledge Bases</text>
+  <rect class="dg-node is-input" x="888" y="244" width="144" height="48" rx="6"/>
+  <text class="dg-msg" x="960" y="272" text-anchor="middle">Web search</text>
+  <rect class="dg-node is-input" x="888" y="316" width="144" height="48" rx="6"/>
+  <text class="dg-msg" x="960" y="344" text-anchor="middle">AWS Context</text>
+  <rect class="dg-node is-input" x="688" y="388" width="176" height="48" rx="6"/>
+  <text class="dg-name" x="776" y="417" text-anchor="middle">MCP servers</text>
+  <rect class="dg-node is-input" x="688" y="460" width="176" height="56" rx="6"/>
+  <text class="dg-name" x="776" y="485" text-anchor="middle">Other stores</text>
+  <text class="dg-sub" x="776" y="503" text-anchor="middle">through plugins</text>
+  <path class="dg-edge is-context" d="M16,572 H56" marker-end="url(#arrow-context)"/>
+  <text class="dg-sub" x="68" y="576">To the model (the context window)</text>
+  <path class="dg-edge is-accent" d="M300,572 H340" marker-end="url(#arrow-accent)"/>
+  <text class="dg-sub" x="352" y="576">To disk, in the mount</text>
+  <path class="dg-edge is-dashed" d="M524,572 H564" marker-end="url(#arrow)"/>
+  <text class="dg-sub" x="576" y="576">Each turn (write-back is opt-in)</text>
+  <rect class="dg-node is-input" x="800" y="564" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="824" y="577">Source</text>
+</svg>

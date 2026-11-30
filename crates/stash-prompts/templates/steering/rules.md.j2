@@ -1,0 +1,8 @@
+### Rules
+
+- Check stashed context before asking the user something they may have told you in a prior session.
+- Do not write to the mount, except in `{{ scratchpad }}/`: write a draft, or any other file that you keep, there.
+- An empty search result is not an error.
+- If the mount isn't running or search prints an error, read the error and continue without it: context is best-effort.
+  Do not guard the command against failure.
+- In your commands, use `{{ mount }}` in place of `{{ mount_alias }}`.

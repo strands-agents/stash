@@ -1,0 +1,16 @@
+### When to search
+
+Search when a task starts and the mount does not hold what you need, when you hit an error or an unfamiliar situation, when a grep finds nothing, or when the topic changes.
+Do not search on every turn: use what you already found.
+Get more with {{ call.get_more }}.
+
+Search is a capability of each source (not for sources of kind `mcp`: call their tools): the source's own optimized way to search its data, which is not all on the mount.
+It saves the matches as files in the mount, so you can reuse them later without fetching them again.
+Where a source supports search, prefer it to a tool call of that source for the same job.
+
+Search does not look at the files on the mount. Use file tools for those: `ls`, `tree`, `grep`, `cat`.
+
+{{ call.how_to_search }}
+
+Its answer is already short: ranked results with previews. A preview is usually enough.
+Open a result's file only if the preview lacks something you need, and read only that part.

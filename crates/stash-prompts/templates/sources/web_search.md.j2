@@ -1,0 +1,9 @@
+A search prints each hit as its title and an excerpt: the parts of the search's passages that match your query best. A higher-ranked hit shows a longer excerpt, and a low-ranked hit shows only a short part.
+Each hit is also saved as one file for each page, at <host>/<path>.md under the path of this source. The file starts with the URL of the page and, when the search gives one, its publication date.
+{% if fetch_pages -%}
+The file holds the whole page as markdown, so it can hold much more than the excerpt. When the page cannot be fetched, the file holds only the passages that the search found.
+{% else -%}
+The file holds the passages that the search found, not the whole page. The excerpt shows only part of them.
+{% endif -%}
+Read a file only when the excerpt does not hold the answer, and read only the part you need.
+One search gives at most {{ max_results }} hits.

@@ -1,0 +1,32 @@
+# The `strands-stash` package on PyPI: the `stash` binary, one wheel for each
+# platform. maturin builds the `stash-cli` crate, and puts the binary in the
+# `bin/` of the environment that installs the wheel. The version comes from
+# `Cargo.toml`.
+[build-system]
+requires = ["maturin>=1.16,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "strands-stash"
+dynamic = ["version"]
+description = "The stash CLI: memory, knowledge bases, and MCP tools as files for coding agents"
+readme = "README.md"
+license = "Apache-2.0"
+# `release.yml` writes `THIRD_PARTY_LICENSES` before the build. maturin leaves
+# out a file that is not there, so the wheel check of `release.yml` looks for it.
+license-files = ["LICENSE", "NOTICE", "THIRD_PARTY_LICENSES"]
+requires-python = ">=3.9"
+classifiers = [
+    "Programming Language :: Rust",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+]
+
+[project.urls]
+Homepage = "https://github.com/strands-agents/stash"
+Repository = "https://github.com/strands-agents/stash"
+Issues = "https://github.com/strands-agents/stash/issues"
+
+[tool.maturin]
+bindings = "bin"
+manifest-path = "crates/stash-cli/Cargo.toml"

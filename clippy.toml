@@ -1,0 +1,10 @@
+allow-unwrap-in-tests = true
+allow-panic-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
+disallowed-methods = [
+  { path = "opentelemetry_sdk::resource::Resource::builder", reason = "it reads OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME, so the environment of the user would change the resource of a snapshot; use Resource::builder_empty" },
+  { path = "opentelemetry_sdk::metrics::periodic_reader::PeriodicReader::builder", reason = "it reads OTEL_METRIC_EXPORT_INTERVAL, and a zero with_interval keeps that value; build a reader only in stash-telemetry provider.rs, with a non-zero with_interval" },
+  { path = "opentelemetry_sdk::trace::SdkTracerProvider::builder", reason = "its sampler, span limits, and resource read OTEL_TRACES_SAMPLER, OTEL_SPAN_*_LIMIT, and OTEL_SERVICE_NAME; build the provider only in stash-telemetry provider.rs" },
+  { path = "opentelemetry_sdk::trace::BatchSpanProcessor::builder", reason = "its batch config reads OTEL_BSP_*; build the processor only in stash-telemetry provider.rs" },
+]

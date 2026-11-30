@@ -1,0 +1,323 @@
+name: End-to-end tests
+
+# The end-to-end tests, with the CI AWS role. A pull request runs them through
+# `pull_request_target`, so this file and its gate come from `main` and a pull
+# request cannot change them; only the checkout of each job takes the code of
+# the pull request, after the gate.
+on:
+  # `ready_for_review`: a draft runs these tests only after a reviewer approves
+  # them, so marking the pull request ready starts a new run, which needs no
+  # approval for an author that `allowed-roles` names. Only a pull request into
+  # `main` runs them, because the environments allow only `main` and the tags.
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run_runtime:
+        description: Run the AgentCore Runtime release suite
+        required: false
+        default: false
+        type: boolean
+  # `release.yml` runs the same suite before it builds a release.
+  workflow_call:
+    inputs:
+      run_runtime:
+        description: Run the AgentCore Runtime integration tests
+        required: false
+        default: false
+        type: boolean
+      platforms:
+        description: The runners of the test job, as a JSON list
+        required: false
+        default: '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]'
+        type: string
+      ref:
+        description: The commit to test. Empty means the commit of the event.
+        required: false
+        default: ""
+        type: string
+
+# Each job that assumes an AWS role asks for `id-token: write` itself.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of its earlier commit, the one
+# that waits for an approval included.
+concurrency:
+  group: e2e-${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request_target' }}
+
+env:
+  RUST_BACKTRACE: 1
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The workspace crates keep only line tables, which a backtrace needs for the
+  # file and line of each frame, so their builds and the cache are smaller.
+  # The test profile inherits it.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  # The end-to-end tests run code of the pull request with the CI AWS role, so
+  # they run in a GitHub environment that the trust of that role names. The
+  # shared check names `auto-approve` when the author of the pull request has a
+  # role in `allowed-roles` (write access or higher), and `manual-approval` for any
+  # other author and for a draft: there a reviewer of `manual-approval` approves
+  # the run first. A push to `main`, a manual run, and a release need write
+  # access already, so they skip the check.
+  authorization-check:
+    name: Check access
+    runs-on: ubuntu-latest
+    # `pull-requests: read`: the action reads the head of the pull request, so
+    # each job after it acts on the same commit.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      approval-env: ${{ steps.auth.outputs.approval-env }}
+      head-sha: ${{ steps.auth.outputs.head-sha }}
+      head-repo: ${{ steps.auth.outputs.head-repo }}
+    steps:
+      - name: Check Authorization
+        id: auth
+        # main of strands-agents/devtools on 2026-11-18.
+        uses: strands-agents/devtools/authorization-check@437482d6a6c6559c8418cf9148139955890c9c5d
+        with:
+          skip-check: ${{ github.event_name != 'pull_request_target' }}
+          username: ${{ github.event.pull_request.user.login || 'invalid' }}
+          allowed-roles: 'maintain,write,admin'
+
+  # Each platform that the binary is built for runs the end-to-end tests with
+  # its own test memory and gateway. A failure on one platform does not cancel
+  # the others.
+  test:
+    name: Build and run the tests (${{ matrix.os }})
+    needs: authorization-check
+    environment:
+      name: ${{ needs.authorization-check.outputs.approval-env }}
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # A pull request or a push has no inputs, so it runs all three.
+        os: ${{ fromJSON(inputs.platforms || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+
+    steps:
+      # The commit that the check pinned: the head of the pull request, also
+      # from a fork. A release checks out the commit that it pins, and a push
+      # and a manual run their own.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: ${{ needs.authorization-check.outputs.head-repo || github.repository }}
+          ref: ${{ inputs.ref || needs.authorization-check.outputs.head-sha || github.sha }}
+
+      # A `pull_request_target` run shares the cache of `main`, so the code of a
+      # pull request must not write to it.
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          rustflags: ""
+          cache: ${{ github.event_name != 'pull_request_target' }}
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      # `make test-e2e` runs the lint checks before it builds.
+      - name: Install cargo-machete and cargo-deny
+        run: |
+          cargo install --locked cargo-machete --version 0.10.1
+          cargo install --locked cargo-deny --version 0.21.0
+
+      - name: Build the stash binary
+        run: make build
+
+      # The end-to-end tests of `tests/sources/mcp.rs` run real MCP servers as
+      # local commands: Python ones with `uvx`, and Playwright with the
+      # runner's own `npx`.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      # A source's server has 30 s to start, and a first `uvx` run downloads
+      # the whole package. Download each server now, on the Python and at the
+      # versions that `tests/sources/mcp.rs` names, so the tests find them
+      # cached.
+      # A local server gets no UV_* variable of the job, so the download goes to
+      # uv's default cache and Python dirs, where the server's `uvx` looks, not
+      # to the dirs that setup-uv set.
+      - name: Download the Python MCP servers that the tests run
+        run: |
+          unset UV_CACHE_DIR UV_PYTHON_INSTALL_DIR
+          for package in awslabs.aws-documentation-mcp-server==1.2.5 \
+                         mcp-server-fetch==2026.11.4; do
+            uvx --python 3.12 --from "$package" python -c ''
+          done
+
+      # The Playwright that `@playwright/mcp@0.0.85` uses, so the browser
+      # matches it; bump both together. Each runner gets Playwright's Chromium,
+      # because Linux ARM has no Google Chrome. No `--with-deps`: each runner
+      # image already has the libraries that Chromium loads. `--with-deps` adds
+      # only fonts, which a headless page does not need, and its apt lookups of
+      # the Ubuntu archives fail often on the runners.
+      - name: Install the browser that the Playwright MCP tests use
+        run: npx -y playwright@1.66.0-alpha-2026-11-09 install chromium
+
+      # As for the Python servers: a first `npx` run downloads the package, and
+      # a source's server has 30 s to start. Download the version that
+      # `tests/sources/mcp.rs` names, so the tests find it cached.
+      - name: Download the Playwright MCP server that the tests run
+        run: npx -y @playwright/mcp@0.0.85 --version
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.327
+
+      - name: Install Codex
+        run: npm install -g @openai/codex@0.170.0
+
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ secrets.CI_IAM_ROLE }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build the test setup tool
+        run: cargo build -p stash-tests --bins
+
+      - name: Create the test memory resource
+        run: make test-setup-provision >> "$GITHUB_ENV"
+
+      - name: Wait for the test memory resource to become active
+        run: make test-setup-await-active
+
+      - name: Seed the test memory resource
+        run: make test-setup-seed
+
+      - name: Front the test memory resource with a gateway
+        env:
+          STASH_TEST_GATEWAY_ROLE_ARN: ${{ secrets.CI_GATEWAY_ROLE_ARN }}
+          STASH_TEST_KB_ID: ${{ secrets.CI_TEST_KB_ID }}
+          STASH_TEST_CONTEXT_GRAPH_ID: ${{ secrets.CI_TEST_CONTEXT_GRAPH_ID }}
+        run: make test-setup-provision-gateway >> "$GITHUB_ENV"
+
+      # The CI_JWT_* secrets hold the outputs of the TestJwtAuthStack
+      # test-infra stack: a Cognito user pool and its one machine client. The
+      # client secret stays in Secrets Manager; each test reads it as the CI
+      # role and gets its own access token.
+      - name: Make the gateway that checks a bearer token
+        env:
+          STASH_TEST_GATEWAY_ROLE_ARN: ${{ secrets.CI_GATEWAY_ROLE_ARN }}
+          STASH_TEST_JWT_DISCOVERY_URL: ${{ secrets.CI_JWT_DISCOVERY_URL }}
+          STASH_TEST_JWT_TOKEN_ENDPOINT: ${{ secrets.CI_JWT_TOKEN_ENDPOINT }}
+          STASH_TEST_JWT_CLIENT_ID: ${{ secrets.CI_JWT_CLIENT_ID }}
+          STASH_TEST_JWT_SCOPE: ${{ secrets.CI_JWT_SCOPE }}
+          STASH_TEST_JWT_CLIENT_SECRET_ARN: ${{ secrets.CI_JWT_CLIENT_SECRET_ARN }}
+        run: make test-setup-provision-jwt-gateway >> "$GITHUB_ENV"
+
+      # The hostname of a test gateway resolves to several load-balancer
+      # addresses, and a Linux runner takes a random one for each lookup, so the
+      # test daemons connect to several of them at once. Such parallel
+      # connections get resets and requests with no answer on these runners
+      # (actions/runner-images#7402). Each hostname goes to one of its
+      # addresses in /etc/hosts, the same one for each process.
+      - name: Send each test gateway to one of its addresses
+        if: runner.os == 'Linux'
+        run: |
+          for url in "$STASH_TEST_GATEWAY_URL" "$STASH_TEST_JWT_GATEWAY_URL"; do
+            host=$(printf '%s' "$url" | sed -E 's|^https?://([^/:]+).*|\1|')
+            ip=$(getent ahostsv4 "$host" | awk '{ print $1 }' | sort -u | head -n 1)
+            [ -n "$ip" ] || { echo "$host does not resolve"; exit 1; }
+            echo "$ip $host" | sudo tee -a /etc/hosts
+          done
+
+      # A request to a test gateway sometimes gets no answer in 30 s, while the
+      # gateway's own metrics show every request it took answered in
+      # milliseconds. RUST_LOG, which the daemon of each mount inherits, adds
+      # the HTTP connection log to the daemon log that a failed test prints:
+      # whether a request reused a pooled connection or opened one, and to
+      # which address. For the HTTP/2 calls of the AWS SDKs, such as to
+      # AgentCore Memory, it also logs which frames went out and came back. h2
+      # leaves header fields and data out of its frame log, so no credential is
+      # logged. Stash and the other libraries keep their default levels.
+      - name: Run the tests
+        env:
+          RUST_LOG: warn,stash=info,hyper_util::client::legacy=trace,h2=debug
+          STASH_TEST_KB_ID: ${{ secrets.CI_TEST_KB_ID }}
+          STASH_TEST_CONTEXT_GRAPH_ID: ${{ secrets.CI_TEST_CONTEXT_GRAPH_ID }}
+          STASH_TEST_JWT_DISCOVERY_URL: ${{ secrets.CI_JWT_DISCOVERY_URL }}
+          STASH_TEST_JWT_TOKEN_ENDPOINT: ${{ secrets.CI_JWT_TOKEN_ENDPOINT }}
+          STASH_TEST_JWT_CLIENT_ID: ${{ secrets.CI_JWT_CLIENT_ID }}
+          STASH_TEST_JWT_SCOPE: ${{ secrets.CI_JWT_SCOPE }}
+          STASH_TEST_JWT_CLIENT_SECRET_ARN: ${{ secrets.CI_JWT_CLIENT_SECRET_ARN }}
+          CLAUDE_CODE_USE_BEDROCK: "1"
+          ANTHROPIC_DEFAULT_SONNET_MODEL: us.anthropic.claude-sonnet-5
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude
+          # Codex runs on Bedrock with the credentials of the role above, so it
+          # needs no key of its own. Without a model, its tests skip.
+          STASH_TEST_CODEX_MODEL: us.openai.gpt-5.6-sol
+        run: make test-e2e
+
+      - name: Delete the gateway that checks a bearer token
+        if: always()
+        run: make test-teardown-jwt-gateway
+
+      - name: Delete the test gateway
+        if: always()
+        run: make test-teardown-gateway
+
+      - name: Delete the test memory resource
+        if: always()
+        run: make test-teardown
+
+  runtime:
+    name: AgentCore Runtime integration tests
+    if: inputs.run_runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 135
+    environment: runtime-tests
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          rustflags: ""
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Install the ARM64 cross-build tools
+        run: |
+          rustup target add aarch64-unknown-linux-gnu
+          pip3 install --user --break-system-packages --require-hashes -r .github/requirements/ziglang.txt
+          cargo install --locked cargo-zigbuild --version 0.24.1
+
+      - name: Check the Runtime test script
+        run: shellcheck scripts/test-runtime.sh
+
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ secrets.STASH_TEST_RUNTIME_ROLE_ARN }}
+          role-duration-seconds: 7200
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run the Runtime integration scenarios
+        env:
+          STASH_TEST_RUNTIME_ACCOUNT_ID: ${{ secrets.STASH_TEST_RUNTIME_ACCOUNT_ID }}
+          STASH_TEST_RUNTIME_CONFIG_PARAMETER: /stash/test-infra/runtime/${{ env.AWS_REGION }}/config
+        run: timeout --signal=TERM --kill-after=20m 95m make test-runtime-release

@@ -1,0 +1,17 @@
+[package]
+name = "stash-prompts"
+description = "The text that Stash gives an agent, as template files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "stash_prompts"
+path = "src/lib.rs"
+
+[dependencies]
+minijinja = { version = "3", default-features = false, features = ["builtins", "macros", "multi_template"] }
+
+[lints]
+workspace = true

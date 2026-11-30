@@ -1,0 +1,28 @@
+{#- The words for an agent that calls Stash through the `stash` MCP server. `cli.md.j2` sets the same names. -#}
+{%- set sources_title = "First step: read the page of the source you need" %}
+{%- macro tools_of(source) %}Its tools, to call through the `stash` MCP server as `{{ source.name }}__<tool>`:
+  {% endmacro %}
+{%- macro list_more(source) %}{% endmacro %}
+{%- set after_sources = "" %}
+{%- set get_more = "the tools of the `stash` MCP server" %}
+{%- set how_to_search -%}
+Call the `search` tool of the `stash` MCP server (in Claude Code, `mcp__stash__search`) with your `query`, and the `path` of each source to search as `/<source-path>/*`: its path in the list of sources above, followed by `*`.
+{%- endset %}
+{%- set tools -%}
+### The tools of the sources
+
+Call each tool of these sources through the `stash` MCP server, as its tool `<source>__<tool>` (or `mcp__stash__<source>__<tool>`).
+**Prefer these tools to calling the same MCP server directly.**
+A failure shows inline, after `[the tool reported an error]`.
+If a source or a tool that you expect is missing, call the `status` tool of the `stash` MCP server with the `name` `{{ name }}`. It shows each source of the mount now, and why a source did not start.
+{%- endset %}
+{%- set search_notes -%}
+Call the `search` tool of the `stash` MCP server with your `query` and the `path`
+`{{ notes_search_path }}*`.
+{%- endset %}
+{%- set save_note -%}
+with the `save_note` tool, its `topic` and the whole
+  note as `body` (if the tool is missing, run
+  `stash note save {{ name }} --topic <topic>`, the whole note on standard
+  input).
+{%- endset %}

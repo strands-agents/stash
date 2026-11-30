@@ -1,0 +1,103 @@
+# Each key and each source kind, to show what a config can hold. Keep the
+# sources that you need.
+
+mount_point = "/tmp/stash"
+harnesses = ["claude"]
+# Fetch each record again 30 minutes after its last fetch. 0, the default,
+# never does.
+refresh_interval_seconds = 1800
+# A file leaves the mount one day after its last write or read. 0, the
+# default, keeps each file.
+expiry_interval_seconds = 86400
+cache_max_bytes = 1073741824
+
+# Each mount writes its metrics to mounts/NAME/metrics/metrics.jsonl. This
+# table also sends them, and the traces, to an OpenTelemetry collector. The
+# config names the variable that holds the secret, never the secret.
+[telemetry.export]
+endpoint = "https://collector.example.com:4318"
+timeout_seconds = 10
+auth = { bearer = { env = "OTLP_TOKEN" } }
+signals = ["metrics", "traces"]
+
+# Each mount has the local store of notes, at `local/` in the mount, with no
+# table. At a turn end, the hook of each harness asks the agent for a note when
+# one is due.
+[extraction]
+enabled = true
+
+[sources.team-memory]
+kind = "agentcore-memory"
+description = "Team long-term memory"
+refresh_interval_seconds = 1800
+arn = "arn:aws:bedrock-agentcore:us-east-1:123456789012:memory/example-memory-0123456789"
+write.trajectory.actor = "alice"
+write.notes.namespace = "/notes/alice/"
+namespaces = ["/actor/alice/notes/*", "/actor/alice/facts/*", "/actor/alice/archive/*"]
+auth = { sigv4 = { profile = "my-profile" } }
+
+[[sources.team-memory.prefetch]]
+from = "/actor/alice/facts/*"
+limit = 20
+where = [{ field = "createdAt", op = "gt", value = "now-30d" }]
+
+[[sources.team-memory.prefetch]]
+from = "/actor/alice/facts/*"
+query = "deployment patterns"
+limit = 5
+
+[sources.org-memory]
+kind = "agentcore-memory"
+description = "Org-wide strategy context"
+arn = "arn:aws:bedrock-agentcore:us-east-1:123456789012:memory/org-memory-9876543210"
+namespaces = ["/strategy/*"]
+endpoint = "https://REPLACE-ME.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp/org-memory"
+auth = { bearer = { env = "STASH_GATEWAY_TOKEN" } }
+headers = { X-ID-Token = { file = "/home/me/.config/stash/id-token" } }
+
+[sources.issues]
+kind = "mcp"
+description = "The tools of an MCP server, each a file under _tools/"
+url = "https://REPLACE-ME.example.com/mcp"
+auth = { bearer = { file = "/home/me/.config/stash/issues-token" } }
+headers = { X-Tenant = { env = "ISSUES_TENANT" } }
+
+[sources.git]
+kind = "mcp"
+description = "The git history of one repository, from a local MCP server"
+command = "uvx"
+args = ["mcp-server-git", "--repository", "/home/me/repo"]
+env = { LOG_LEVEL = "info", GIT_TOKEN = { file = "/home/me/.config/stash/git-token" }, HOME_REGION = { from_env = "AWS_REGION" } }
+
+[sources.memories]
+kind = "plugin"
+description = "Alice's long-term memories in mem0"
+plugin = "mem0"
+command = ["stash-source-mem0", "--verbose"]
+settings = { user_id = "alice" }
+env = { MEM0_API_KEY = { command = ["op", "read", "op://me/mem0/api-key"] }, MEM0_ORG = { from_env = "MEM0_ORG" }, MEM0_REGION = "us" }
+write.trajectory = {}
+
+[sources.web-search]
+kind = "gateway.web-search"
+description = "Live web search"
+gateway_url = "https://REPLACE-ME.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp"
+target = "web-search-tool"
+auth = { sigv4 = { profile = "my-profile" } }
+fetch_pages = true
+
+[sources.knowledge-base]
+kind = "gateway.bedrock-knowledge-bases"
+description = "Team knowledge base"
+gateway_url = "https://REPLACE-ME.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp"
+target = "managed-kb"
+auth = { sigv4 = {} }
+headers = { X-ID-Token = { file = "/home/me/.config/stash/id-token" } }
+
+[sources.aws-context]
+kind = "gateway.aws-context"
+description = "AWS Context knowledge graph"
+gateway_url = "https://REPLACE-ME.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp"
+target = "context-connector"
+auth = { sigv4 = {} }
+context_graph_id = "REPLACE-ME"

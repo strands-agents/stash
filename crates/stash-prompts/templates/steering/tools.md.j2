@@ -1,0 +1,8 @@
+{{ call.tools }}
+
+Ask a tool for only what the task needs: use its filters, limits, and queries, such as a time window.
+A long result shows as a preview, usually enough.
+If the preview lacks something you need, the whole result is saved as a file, and the preview names it.
+Read only the part you need, with `jq`, `sed`, or `grep`.
+Prefer that file to calling the tool again.
+Tools can change data: call one only when the task needs it.

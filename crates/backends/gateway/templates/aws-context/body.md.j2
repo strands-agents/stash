@@ -1,0 +1,38 @@
+# Agentic answer
+
+{% if answer %}
+{{ answer }}
+{% else %}
+The service gave no answer.
+{% endif %}
+
+# Retrieved Context
+{% for item in context %}
+
+{% set id = item.node_id or item.edge_id %}
+{% if id %}
+## {{ id }}
+
+{% endif %}
+{{ (item.summary or "") | fence }}
+{% endfor %}
+
+# Citation
+
+```json
+{{ citations }}
+```
+
+# Request
+
+```json
+{{ request }}
+```
+
+---
+tool: {{ tool }}
+{% if partial is not none %}
+partial: {{ "true" if partial else "false" }}
+{% endif %}
+seconds: {{ seconds }}
+fetched: {{ fetched_at }}

@@ -1,0 +1,1303 @@
+{
+  "$defs": {
+    "AwsCredentials": {
+      "additionalProperties": false,
+      "description": "AWS credentials: the default chain of the host, or one named profile and\nnothing else.",
+      "properties": {
+        "profile": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonBlank"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The profile in the AWS config files to sign with, and only it: never\nenvironment keys or instance metadata. With no profile, the default\ncredential chain of the host signs.",
+          "title": "AWS profile"
+        }
+      },
+      "type": "object"
+    },
+    "EndpointAuth": {
+      "description": "How each request to an endpoint is authorized.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "SigV4 for the `bedrock-agentcore` service, with AWS credentials.",
+          "properties": {
+            "sigv4": {
+              "$ref": "#/$defs/AwsCredentials"
+            }
+          },
+          "required": [
+            "sigv4"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A bearer token, read from an environment variable or a file on each\nrequest.",
+          "properties": {
+            "bearer": {
+              "$ref": "#/$defs/Secret"
+            }
+          },
+          "required": [
+            "bearer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "No credential, for a server that needs none.",
+          "properties": {
+            "none": {
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "required": [
+            "none"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EnvSource": {
+      "description": "Where an `EnvValue` that is not a literal comes from.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A variable of the daemon's environment.",
+          "properties": {
+            "from_env": {
+              "$ref": "#/$defs/NonBlank"
+            }
+          },
+          "required": [
+            "from_env"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A file, for a secret that a refresher writes.",
+          "properties": {
+            "file": {
+              "$ref": "#/$defs/SecretFile"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "What a program prints, for a secret that a password manager holds.",
+          "properties": {
+            "command": {
+              "$ref": "#/$defs/SecretCommand"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EnvValue": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/EnvSource"
+        }
+      ],
+      "description": "One value of a local server's environment: a literal, a variable of the\ndaemon's environment, the contents of a file, or what a program prints. A\nvalue is resolved each time the server starts."
+    },
+    "ExportAuth": {
+      "description": "The credential of a post to the collector.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "No credential, for a collector that needs none.",
+          "properties": {
+            "none": {
+              "additionalProperties": false,
+              "type": "object"
+            }
+          },
+          "required": [
+            "none"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "`Authorization: Bearer <token>`, with the token from `env` or `file`.",
+          "properties": {
+            "bearer": {
+              "$ref": "#/$defs/Secret"
+            }
+          },
+          "required": [
+            "bearer"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One header with a secret value, such as `x-api-key`.",
+          "properties": {
+            "header": {
+              "$ref": "#/$defs/HeaderSecret"
+            }
+          },
+          "required": [
+            "header"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ExportBlock": {
+      "additionalProperties": false,
+      "description": "The `[telemetry.export]` table: an OTLP/HTTP collector. Stash posts\nprotobuf to `{endpoint}/v1/metrics` and `{endpoint}/v1/traces`, with one\ntry and no redirect. The variables `OTEL_*` have no effect.",
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/ExportAuth",
+          "description": "How the post proves who sends it. The credential is read at each post,\nfrom `env` or `file`, and it is never printed."
+        },
+        "endpoint": {
+          "description": "The base URL of the collector: `https`, or `http` on the loopback. It\nholds no user, query, or fragment.",
+          "type": "string"
+        },
+        "signals": {
+          "default": [
+            "metrics",
+            "traces"
+          ],
+          "description": "The signals that go to the collector, each one time. Without it, both go.",
+          "items": {
+            "$ref": "#/$defs/Signal"
+          },
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        },
+        "timeout_seconds": {
+          "default": 10,
+          "description": "How long one post may take, in seconds.",
+          "format": "uint64",
+          "maximum": 120,
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "endpoint"
+      ],
+      "type": "object"
+    },
+    "Extraction": {
+      "additionalProperties": false,
+      "description": "The `[extraction]` table: the note requests.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "The hooks of each harness of the mount ask the agent for a note when\none is due.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "Field": {
+      "enum": [
+        "createdAt"
+      ],
+      "type": "string"
+    },
+    "FilterOp": {
+      "description": "The comparison a [`MetadataFilter`] applies. A closed set; each backend maps\nthese to its own operator vocabulary.",
+      "oneOf": [
+        {
+          "const": "gt",
+          "description": "After it.",
+          "type": "string"
+        },
+        {
+          "const": "gte",
+          "description": "At or after it.",
+          "type": "string"
+        },
+        {
+          "const": "lt",
+          "description": "Before it.",
+          "type": "string"
+        },
+        {
+          "const": "lte",
+          "description": "At or before it.",
+          "type": "string"
+        },
+        {
+          "const": "eq",
+          "description": "Exactly at it.",
+          "type": "string"
+        }
+      ]
+    },
+    "HeaderSecret": {
+      "additionalProperties": false,
+      "description": "A header whose value comes from `env` or `file`.",
+      "maxProperties": 2,
+      "minProperties": 2,
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonBlank"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The environment variable that holds the value. The daemon reads its\nown environment, so a new value needs a daemon restart."
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The file that holds the value, read at each post."
+        },
+        "name": {
+          "description": "The name of the header.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Headers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Secret"
+      },
+      "description": "Headers that each request to an endpoint carries, by lowercase name, each\nwith its value from `env` or `file`, read on each request.",
+      "type": "object"
+    },
+    "MemoryArn": {
+      "description": "An AgentCore Memory ARN, with its region and its memory id.",
+      "type": "string"
+    },
+    "MemoryWrite": {
+      "additionalProperties": false,
+      "description": "What a memory source writes back. Each table that is there turns its write\non: `write.trajectory.actor = \"alice\"`.",
+      "properties": {
+        "notes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteNotes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Keep a copy of each note in this source. With none, no note goes.",
+          "title": "Write notes"
+        },
+        "trajectory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteTrajectory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Write the trajectory of the agent, its turns and tool calls, back to\nthis source. With none, no turn goes.",
+          "title": "Write trajectory"
+        }
+      },
+      "type": "object"
+    },
+    "Namespace": {
+      "description": "A namespace as a config writes it: `/actor/alice/*` is that namespace and\neach one below it, `/actor/alice` is that namespace only, and `/*` is the\nwhole memory.",
+      "type": "string"
+    },
+    "NonBlank": {
+      "description": "Text that is not empty or only spaces.",
+      "pattern": "\\S",
+      "type": "string"
+    },
+    "NoteNamespace": {
+      "description": "Parts of letters, digits, `-`, `_`, and `:`, each one after a `/`, and a\nlast `/`, for example `/notes/alice/`. A part does not start or end with\n`:`, or hold `::`. A config can write a part as a `${name}` template\nvariable, and `bind` checks its value.",
+      "pattern": "^/(([A-Za-z0-9_-]|\\$\\{[A-Za-z0-9_-]+\\})+(:([A-Za-z0-9_-]|\\$\\{[A-Za-z0-9_-]+\\})+)*/)+$",
+      "type": "string"
+    },
+    "PluginTrajectory": {
+      "additionalProperties": false,
+      "description": "The trajectory write of a plugin. It has no keys: the plugin's `settings`\nname where each turn goes.",
+      "type": "object"
+    },
+    "PluginWrite": {
+      "additionalProperties": false,
+      "description": "What a plugin source writes back. Each table that is there turns its write\non: `write.trajectory = {}`.",
+      "properties": {
+        "trajectory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginTrajectory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Write the trajectory of the agent, its turns and tool calls, back to\nthe plugin. The plugin must ingest.",
+          "title": "Write trajectory"
+        }
+      },
+      "type": "object"
+    },
+    "Predicate": {
+      "additionalProperties": false,
+      "description": "One condition on a record: `field op value`, for example\n`{ field = \"createdAt\", op = \"gt\", value = \"now-30d\" }`.",
+      "properties": {
+        "field": {
+          "$ref": "#/$defs/Field",
+          "description": "The attribute to compare. Only `createdAt` can be filtered.",
+          "title": "Field"
+        },
+        "op": {
+          "$ref": "#/$defs/FilterOp",
+          "description": "The comparison: `gt`, `gte`, `lt`, `lte`, or `eq`.",
+          "title": "Comparison"
+        },
+        "value": {
+          "$ref": "#/$defs/When",
+          "description": "A time: `now-<N>d`, `now-<N>h`, or `now-<N>m` before the mount starts,\nor an RFC 3339 time.",
+          "title": "Value"
+        }
+      },
+      "required": [
+        "field",
+        "op",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Region": {
+      "description": "An AWS region, for example `us-east-1`: lowercase letters, digits, and `-`.",
+      "pattern": "^[a-z0-9-]+$",
+      "type": "string"
+    },
+    "Secret": {
+      "additionalProperties": false,
+      "description": "Where a credential comes from: exactly one of `env` and `file`. A source's\n`bearer` and the `[telemetry.export]` credential both use it.",
+      "maxProperties": 1,
+      "minProperties": 1,
+      "properties": {
+        "env": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonBlank"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The environment variable that holds the value. The daemon reads its\nown environment, so a new value needs a daemon restart.",
+          "title": "Token variable"
+        },
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretFile"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The file that holds the value. A value that expires belongs here: the\ndaemon reads the file on each use.",
+          "title": "Token file"
+        }
+      },
+      "type": "object"
+    },
+    "SecretCommand": {
+      "description": "A program and its arguments that print one secret, such as a password\nmanager's `op read`.",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "SecretFile": {
+      "description": "The absolute path of a file that holds one secret. Stash does not\nexpand `~`, as for the mount point.",
+      "pattern": "^/[^~]*$",
+      "type": "string"
+    },
+    "Selector": {
+      "additionalProperties": false,
+      "description": "What to load from one namespace when the mount starts: a search when it has\na query, or else a listing.",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Namespace",
+          "description": "The namespace to load from: one of the source's namespaces, or one below.",
+          "title": "From"
+        },
+        "limit": {
+          "description": "The most records to load. With no limit, a listing loads every record\nthat matches, and a search loads 10.",
+          "format": "uint",
+          "minimum": 1,
+          "title": "Limit",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "query": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NonBlank"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The search to run. With no query, the namespace is listed.",
+          "title": "Query"
+        },
+        "where": {
+          "description": "Conditions on each record, which the service applies.",
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "title": "Condition",
+          "type": "array"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "type": "object"
+    },
+    "Signal": {
+      "description": "A kind of telemetry that a collector receives.",
+      "oneOf": [
+        {
+          "const": "metrics",
+          "description": "The snapshot of the counters, every 60 seconds.",
+          "type": "string"
+        },
+        {
+          "const": "traces",
+          "description": "The spans of each operation and each call to a source, in batches.",
+          "type": "string"
+        }
+      ]
+    },
+    "Target": {
+      "description": "The name of a connector target on a Gateway, for example `web-search-tool`.",
+      "pattern": "^[^\\s/?#]+$",
+      "type": "string"
+    },
+    "TelemetryBlock": {
+      "additionalProperties": false,
+      "description": "The `[telemetry]` table. Without `export`, the metrics stay in\n`mounts/<name>/metrics/metrics.jsonl`.",
+      "properties": {
+        "export": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportBlock"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Send the metrics and the traces of the mount to one OpenTelemetry\ncollector, at `{endpoint}/v1/metrics` and `{endpoint}/v1/traces`."
+        }
+      },
+      "type": "object"
+    },
+    "Version": {
+      "const": 1,
+      "format": "int64",
+      "type": "integer"
+    },
+    "When": {
+      "description": "A time in a predicate, as written.",
+      "type": "string"
+    },
+    "WriteNotes": {
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {
+          "$ref": "#/$defs/NoteNamespace",
+          "description": "The namespace of each copy, for example `/notes/alice/`.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "namespace"
+      ],
+      "type": "object"
+    },
+    "WriteTrajectory": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/NonBlank",
+          "description": "The actor that each turn goes as, for example `alice`.",
+          "title": "Actor"
+        }
+      },
+      "required": [
+        "actor"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A Stash config file. Serde reads each `[sources.<name>]` table as TOML, and\n`sources::read_tables` then reads it by its `kind`, with the line of the\ntable.",
+  "properties": {
+    "cache_max_bytes": {
+      "default": 1073741824,
+      "description": "The most bytes that the cache holds. The minimum is 10 MB.",
+      "format": "uint64",
+      "minimum": 10000000,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "expiry_interval_seconds": {
+      "default": 0,
+      "description": "Seconds after its last write or read when a file leaves the mount. 0\nkeeps each file. A source's `expiry_interval_seconds` overrides it.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "extraction": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Extraction"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "harnesses": {
+      "default": [],
+      "description": "The harnesses that `attach` installs hooks into, each one time.",
+      "items": {
+        "enum": [
+          "claude",
+          "kiro",
+          "codex"
+        ]
+      },
+      "type": "array",
+      "uniqueItems": true
+    },
+    "mount_point": {
+      "pattern": "^/",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "refresh_interval_seconds": {
+      "default": 0,
+      "description": "Seconds after a fetch when a record is fetched again. 0 never fetches\nit again. A source's `refresh_interval_seconds` overrides it.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "sources": {
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "The keys of a memory source. With no `prefetch`, the mount lists the\nrecords of the last 7 days in each namespace, and an empty list loads\nonly the profile queries.",
+            "if": {
+              "properties": {
+                "auth": {
+                  "not": {
+                    "required": [
+                      "sigv4"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "auth"
+              ]
+            },
+            "properties": {
+              "arn": {
+                "$ref": "#/$defs/MemoryArn",
+                "description": "The memory's ARN, for example\n`arn:aws:bedrock-agentcore:us-east-1:123456789012:memory/notes-abcdefghij`.\nThe region comes from it.",
+                "title": "Memory ARN"
+              },
+              "auth": {
+                "$ref": "#/$defs/EndpointAuth",
+                "default": {
+                  "none": {}
+                },
+                "description": "How each request is authorized: `sigv4` through the AWS SDK, or\n`bearer` or `none` (the default, which sends no credential) through\nHTTP, which need an endpoint that is not the Memory API.",
+                "title": "Auth",
+                "x-suggested": "sigv4"
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "endpoint": {
+                "description": "The URL that each call goes to, for example a VPC endpoint or a\nGateway target,\n`https://<id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/<target>`.\nWith none, the AWS SDK resolves the endpoint of the region.",
+                "title": "Endpoint URL",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "headers": {
+                "$ref": "#/$defs/Headers",
+                "description": "More headers for each request, by name, each from `env` or `file`,\nfor example `{ \"X-ID-Token\" = { file = \"/run/id-token\" } }`. Only\n`bearer` and `none` send them: the AWS SDK sends its own.",
+                "title": "Headers",
+                "x-advanced": true
+              },
+              "kind": {
+                "const": "agentcore-memory"
+              },
+              "namespaces": {
+                "description": "The namespaces to show, for example `/actor/alice/*`. With none, the\nwhole memory shows.",
+                "items": {
+                  "$ref": "#/$defs/Namespace"
+                },
+                "title": "Namespaces",
+                "type": "array"
+              },
+              "prefetch": {
+                "description": "What to load when the mount starts. With none, the kind loads its\ndefault. An empty list loads only what the kind always loads.",
+                "items": {
+                  "$ref": "#/$defs/Selector"
+                },
+                "title": "Prefetch rule",
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "x-advanced": true
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Region"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The region that SigV4 signs for, and with no endpoint, the region whose\nendpoint the AWS SDK calls. With none, the region that the endpoint's\nhost names (a loopback host names `us-east-1`), or else the ARN's region.",
+                "title": "Region",
+                "x-advanced": true
+              },
+              "write": {
+                "$ref": "#/$defs/MemoryWrite",
+                "description": "What Stash writes back to this source. With none, it writes\nnothing.",
+                "title": "Write back"
+              }
+            },
+            "required": [
+              "kind",
+              "arn"
+            ],
+            "then": {
+              "properties": {
+                "region": false
+              },
+              "required": [
+                "endpoint"
+              ]
+            },
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "dependentSchemas": {
+              "command": {
+                "properties": {
+                  "auth": {
+                    "required": [
+                      "none"
+                    ]
+                  },
+                  "region": false,
+                  "url": false
+                }
+              },
+              "url": {
+                "properties": {
+                  "env": false
+                }
+              }
+            },
+            "description": "The keys of an MCP server source.",
+            "if": {
+              "not": {
+                "required": [
+                  "url"
+                ]
+              }
+            },
+            "properties": {
+              "args": {
+                "description": "The arguments of `command`.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Server arguments",
+                "type": "array"
+              },
+              "auth": {
+                "$ref": "#/$defs/EndpointAuth",
+                "default": {
+                  "none": {}
+                },
+                "description": "How each request to a `url` is authorized: `none` (the default),\n`bearer`, or `sigv4` for a server on AgentCore.",
+                "title": "Auth"
+              },
+              "command": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The program that runs a local server, for example `uvx` or `npx`.\nStash starts it with `args` and talks to it over its stdin and\nstdout. Of the daemon's environment, the program gets only `PATH`,\n`HOME`, the user, shell, terminal, language, and temp-folder\nvariables, and the proxy variables. Give it anything else in `env`.",
+                "title": "Server command"
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/EnvValue"
+                },
+                "description": "The environment variables of `command`. A value is text,\n`{ from_env = \"NAME\" }` for a variable of the daemon's environment,\n`{ file = \"/path\" }` for a secret in a file, or\n`{ command = [\"program\", \"arg\"] }` for what a program prints. Each\nvalue is read when the server starts.",
+                "title": "Server environment",
+                "type": "object",
+                "x-advanced": true
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "headers": {
+                "$ref": "#/$defs/Headers",
+                "description": "More headers for each request to a `url`, by name, each from `env`\nor `file`, for example `{ \"X-ID-Token\" = { file = \"/run/id-token\" } }`.",
+                "title": "Headers",
+                "x-advanced": true
+              },
+              "kind": {
+                "const": "mcp"
+              },
+              "protocol_version": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The Model Context Protocol (MCP) version to ask for. With none, the\nclient asks for its default.",
+                "title": "Protocol version",
+                "x-advanced": true
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The region that SigV4 signs for. With no region, it comes from the\nURL's host. Only `sigv4` uses it.",
+                "title": "Region",
+                "x-advanced": true
+              },
+              "url": {
+                "description": "The server's MCP endpoint, for example `https://example.com/mcp`. It\nmust be `https`, or `http` on the loopback. Set `url` or\n`command`, not both.",
+                "title": "Server URL",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "then": {
+              "required": [
+                "command"
+              ]
+            },
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A source that a plugin serves: a program that Stash starts and talks\nto over the plugin protocol.",
+            "properties": {
+              "command": {
+                "description": "The program and its arguments to run instead, for example\n`[\"python3\", \"mem0_plugin.py\"]`.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Command",
+                "type": "array",
+                "x-advanced": true
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "env": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/EnvValue"
+                },
+                "description": "The plugin's environment, as for a local MCP server: the plugin gets\nthese variables and the ones that each local server gets, and no\nother variable of the daemon. A value is text, `{ from_env = \"NAME\" }`,\n`{ file = \"/path\" }`, or `{ command = [\"program\", \"arg\"] }`.\nStash reads each one again each time that the plugin starts.",
+                "title": "Environment",
+                "type": "object"
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "const": "plugin"
+              },
+              "plugin": {
+                "$ref": "#/$defs/NonBlank",
+                "description": "The plugin's name, for example `mem0`. Stash runs the program\n`stash-source-<plugin>` from the daemon's `PATH`.",
+                "title": "Plugin"
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "settings": {
+                "additionalProperties": true,
+                "description": "The plugin's own settings. Stash gives them to the plugin as\nthey are.",
+                "title": "Settings",
+                "type": "object"
+              },
+              "write": {
+                "$ref": "#/$defs/PluginWrite",
+                "description": "What Stash writes back to the plugin. With none, it writes\nnothing.",
+                "title": "Write back"
+              }
+            },
+            "required": [
+              "kind",
+              "plugin"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The keys of a web search source: a Gateway target, and whether to fetch\nthe pages that its results cite.",
+            "properties": {
+              "auth": {
+                "$ref": "#/$defs/EndpointAuth",
+                "default": {
+                  "none": {}
+                },
+                "description": "How each request is authorized: `sigv4`, `bearer`, or `none` (the\ndefault, which sends no credential).",
+                "title": "Gateway auth",
+                "x-suggested": "sigv4"
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "fetch_pages": {
+                "default": true,
+                "description": "Fetch each page that a result cites, and write the page as markdown\nas the result's file. With `false`, or when the fetch fails, a file holds\nthe passages that the search found.",
+                "title": "Fetch pages",
+                "type": "boolean",
+                "x-advanced": true
+              },
+              "gateway_url": {
+                "description": "The Gateway's URL, for example\n`https://<id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp`.",
+                "title": "Gateway URL",
+                "type": "string"
+              },
+              "headers": {
+                "$ref": "#/$defs/Headers",
+                "description": "More headers for each request, by name, each from `env` or `file`,\nfor example `{ \"X-ID-Token\" = { file = \"/run/id-token\" } }`.",
+                "title": "Gateway headers",
+                "x-advanced": true
+              },
+              "kind": {
+                "const": "gateway.web-search"
+              },
+              "protocol_version": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The Model Context Protocol (MCP) version to send. With none, the\nclient sends its default.",
+                "title": "Protocol version",
+                "x-advanced": true
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The region that SigV4 signs for. With no region, it comes from the\nURL's host.",
+                "title": "Gateway region"
+              },
+              "target": {
+                "$ref": "#/$defs/Target",
+                "description": "The connector target, for example `web-search-tool`.",
+                "title": "Gateway target"
+              }
+            },
+            "required": [
+              "kind",
+              "gateway_url",
+              "target"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The keys of a knowledge base source: a Gateway target, and no keys of its own.",
+            "properties": {
+              "auth": {
+                "$ref": "#/$defs/EndpointAuth",
+                "default": {
+                  "none": {}
+                },
+                "description": "How each request is authorized: `sigv4`, `bearer`, or `none` (the\ndefault, which sends no credential).",
+                "title": "Gateway auth",
+                "x-suggested": "sigv4"
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "gateway_url": {
+                "description": "The Gateway's URL, for example\n`https://<id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp`.",
+                "title": "Gateway URL",
+                "type": "string"
+              },
+              "headers": {
+                "$ref": "#/$defs/Headers",
+                "description": "More headers for each request, by name, each from `env` or `file`,\nfor example `{ \"X-ID-Token\" = { file = \"/run/id-token\" } }`.",
+                "title": "Gateway headers",
+                "x-advanced": true
+              },
+              "kind": {
+                "const": "gateway.bedrock-knowledge-bases"
+              },
+              "protocol_version": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The Model Context Protocol (MCP) version to send. With none, the\nclient sends its default.",
+                "title": "Protocol version",
+                "x-advanced": true
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The region that SigV4 signs for. With no region, it comes from the\nURL's host.",
+                "title": "Gateway region"
+              },
+              "target": {
+                "$ref": "#/$defs/Target",
+                "description": "The connector target, for example `web-search-tool`.",
+                "title": "Gateway target"
+              }
+            },
+            "required": [
+              "kind",
+              "gateway_url",
+              "target"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "The keys of an aws-context source: a Gateway target, and the graph.",
+            "properties": {
+              "auth": {
+                "$ref": "#/$defs/EndpointAuth",
+                "default": {
+                  "none": {}
+                },
+                "description": "How each request is authorized: `sigv4`, `bearer`, or `none` (the\ndefault, which sends no credential).",
+                "title": "Gateway auth",
+                "x-suggested": "sigv4"
+              },
+              "context_graph_id": {
+                "$ref": "#/$defs/NonBlank",
+                "description": "The knowledge graph to search.",
+                "title": "Context graph ID"
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "gateway_url": {
+                "description": "The Gateway's URL, for example\n`https://<id>.gateway.bedrock-agentcore.us-east-1.amazonaws.com/mcp`.",
+                "title": "Gateway URL",
+                "type": "string"
+              },
+              "headers": {
+                "$ref": "#/$defs/Headers",
+                "description": "More headers for each request, by name, each from `env` or `file`,\nfor example `{ \"X-ID-Token\" = { file = \"/run/id-token\" } }`.",
+                "title": "Gateway headers",
+                "x-advanced": true
+              },
+              "kind": {
+                "const": "gateway.aws-context"
+              },
+              "protocol_version": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The Model Context Protocol (MCP) version to send. With none, the\nclient sends its default.",
+                "title": "Protocol version",
+                "x-advanced": true
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "region": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The region that SigV4 signs for. With no region, it comes from the\nURL's host.",
+                "title": "Gateway region"
+              },
+              "target": {
+                "$ref": "#/$defs/Target",
+                "description": "The connector target, for example `web-search-tool`.",
+                "title": "Gateway target"
+              }
+            },
+            "required": [
+              "kind",
+              "gateway_url",
+              "target",
+              "context_graph_id"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "default": {},
+      "propertyNames": {
+        "not": {
+          "enum": [
+            ".",
+            ".."
+          ]
+        },
+        "pattern": "^[A-Za-z0-9._-]{1,255}$"
+      },
+      "type": "object"
+    },
+    "telemetry": {
+      "$ref": "#/$defs/TelemetryBlock",
+      "default": {}
+    },
+    "version": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Version"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The version of the config shape. It goes up with each breaking change,\nand Stash reads only its own version. `stash configure` writes it, and a\nfile with no version reads as the current one."
+    }
+  },
+  "title": "Stash config",
+  "type": "object"
+}

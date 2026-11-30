@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "required": ["topic", "body"],
+  "properties": {
+    "topic": {
+      "type": "string",
+      "description": "The note's topic: short, lowercase, named after its subject, not the project. It gives the file name of the note; an existing note keeps its topic."
+    },
+    "body": {
+      "type": "string",
+      "description": "The whole note: its title line, then its sections."
+    }
+  }
+}

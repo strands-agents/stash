@@ -1,0 +1,10 @@
+{# A passage shows more of its text the higher it ranks. Each tier shows the
+   sentences that match the query best, in its budget of characters: up to
+   1,200 (about 300 tokens) at the top. #}
+{% if tier == "top" %}
+{{ text | excerpt(terms, 1200) -}}
+{% elif tier == "middle" %}
+{{ text | excerpt(terms, 150) -}}
+{% else %}
+{{ text | excerpt(terms, 100) -}}
+{% endif %}

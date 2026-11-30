@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 1,
+  "product": {
+    "id": "strands-stash",
+    "name": "Strands Stash",
+    "status": "stable"
+  },
+  "pages": [
+    {
+      "id": "overview",
+      "source": "docs/user/overview.md",
+      "slug": "overview",
+      "title": "Overview",
+      "description": "Learn how Strands Stash presents memory, knowledge bases, and MCP tools as files that an agent reads only when it needs them.",
+      "nav": {
+        "group": "Get started",
+        "order": 1
+      }
+    },
+    {
+      "id": "quickstart",
+      "source": "docs/user/quickstart.md",
+      "slug": "quickstart",
+      "title": "Quickstart",
+      "description": "Install Stash, create a local mount, save a note, and let Claude Code read it with no AWS account.",
+      "nav": {
+        "group": "Get started",
+        "order": 2
+      }
+    },
+    {
+      "id": "how-it-works",
+      "source": "docs/user/how-it-works.md",
+      "slug": "how-it-works",
+      "title": "How Stash works",
+      "description": "Learn how the harness, local Stash daemon, and sources work together during a session.",
+      "nav": {
+        "group": "Get started",
+        "order": 3
+      }
+    },
+    {
+      "id": "one-interface",
+      "source": "docs/user/capabilities/one-interface.md",
+      "slug": "capabilities/one-interface",
+      "title": "One interface",
+      "description": "Every source shows the same way: a folder and a page under _sources/. Agents read it with ls, cat, grep, and jq, with no new tool schema in the window.",
+      "nav": {
+        "group": "Capabilities",
+        "order": 1
+      }
+    },
+    {
+      "id": "hydration",
+      "source": "docs/user/capabilities/hydration.md",
+      "slug": "capabilities/hydration",
+      "title": "Hydration",
+      "description": "Hydration fills a mount before the agent asks, from recent records, configured prefetch searches, and workspace text for memory sources.",
+      "nav": {
+        "group": "Capabilities",
+        "order": 2
+      }
+    },
+    {
+      "id": "progressive-disclosure",
+      "source": "docs/user/capabilities/progressive-disclosure.md",
+      "slug": "capabilities/progressive-disclosure",
+      "title": "Progressive disclosure",
+      "description": "Stash stores results within mount limits and shows the agent a compact view: lossless JSON tables for small results and previews for large ones.",
+      "nav": {
+        "group": "Capabilities",
+        "order": 3
+      }
+    },
+    {
+      "id": "managed-workspace",
+      "source": "docs/user/capabilities/managed-workspace.md",
+      "slug": "capabilities/managed-workspace",
+      "title": "Managed workspace",
+      "description": "Use refresh, expiry, and a size budget to keep a mount bounded; search searchable sources, hydrate list-only sources, or repeat a tool call after a file leaves.",
+      "nav": {
+        "group": "Capabilities",
+        "order": 4
+      }
+    },
+    {
+      "id": "local-memory",
+      "source": "docs/user/capabilities/local-memory.md",
+      "slug": "capabilities/local-memory",
+      "title": "Local memory",
+      "description": "Agents save structured notes with key facts, workflows, decisions, and diagnosis. The notes outlast a compaction and carry into the next session as files.",
+      "nav": {
+        "group": "Capabilities",
+        "order": 5
+      }
+    },
+    {
+      "id": "feedback-loops",
+      "source": "docs/user/capabilities/feedback-loops.md",
+      "slug": "capabilities/feedback-loops",
+      "title": "Feedback loops",
+      "description": "Send each turn and note back to a writable source that you choose, so the source makes records that the next session and other agents start from.",
+      "nav": {
+        "group": "Capabilities",
+        "order": 6
+      }
+    },
+    {
+      "id": "connect-sources",
+      "source": "docs/user/guides/connect-sources.md",
+      "slug": "guides/connect-sources",
+      "title": "Connect sources",
+      "description": "Add AgentCore Memory, Bedrock knowledge bases, web search, AWS Context, MCP servers, and plugins to a Stash mount, then check that each source started.",
+      "nav": {
+        "group": "Guides",
+        "order": 1
+      }
+    },
+    {
+      "id": "mount",
+      "source": "docs/user/guides/mount.md",
+      "slug": "guides/mount",
+      "title": "The mount",
+      "description": "The directory where an agent finds its context: what each folder holds, who owns each file, the states of a mount, and how the cache keeps it bounded.",
+      "nav": {
+        "group": "Guides",
+        "order": 2
+      }
+    },
+    {
+      "id": "attachment-modes",
+      "source": "docs/user/guides/attachment-modes.md",
+      "slug": "guides/attachment-modes",
+      "title": "Attachment modes: MCP or CLI",
+      "description": "Choose how an agent reaches its Stash mount, MCP tools or shell commands, and see what attach installs: the steering block, the hooks, and note requests.",
+      "nav": {
+        "group": "Guides",
+        "order": 3
+      }
+    },
+    {
+      "id": "security",
+      "source": "docs/user/guides/security.md",
+      "slug": "guides/security",
+      "title": "Secure Stash",
+      "description": "Secure a Stash mount: least-privilege credentials, auth for each source, limits on local servers, read-only files, safe write-back, and what Stash does not do.",
+      "nav": {
+        "group": "Guides",
+        "order": 4
+      }
+    },
+    {
+      "id": "observe",
+      "source": "docs/user/guides/observe.md",
+      "slug": "guides/observe",
+      "title": "Observe and measure",
+      "description": "Check that a Stash mount serves, read its daemon and search logs, read its metrics file, export metrics and traces over OTLP, and measure the effect.",
+      "nav": {
+        "group": "Guides",
+        "order": 5
+      }
+    },
+    {
+      "id": "usage-analytics",
+      "source": "docs/user/guides/usage-analytics.md",
+      "slug": "guides/usage-analytics",
+      "title": "Usage analytics",
+      "description": "Learn what anonymous usage analytics Stash sends, what it excludes, and how to inspect or change the setting.",
+      "nav": {
+        "group": "Guides",
+        "order": 6
+      }
+    },
+    {
+      "id": "troubleshoot",
+      "source": "docs/user/guides/troubleshoot.md",
+      "slug": "guides/troubleshoot",
+      "title": "Troubleshoot",
+      "description": "Fix common Stash problems: a mount that is starting, failed, or degraded, refused credentials, attach errors, missing tools, and write-back that fails.",
+      "nav": {
+        "group": "Guides",
+        "order": 7
+      }
+    },
+    {
+      "id": "source-agentcore-memory",
+      "source": "docs/user/sources/agentcore-memory.md",
+      "slug": "sources/agentcore-memory",
+      "title": "AgentCore Memory source",
+      "description": "Mount AgentCore Memory records as files: namespaces, prefetch, semantic search, write-back of each turn and note, access through a Gateway, and IAM permissions.",
+      "nav": {
+        "group": "Sources",
+        "order": 1
+      }
+    },
+    {
+      "id": "source-gateway",
+      "source": "docs/user/sources/gateway.md",
+      "slug": "sources/gateway",
+      "title": "AgentCore Gateway sources",
+      "description": "Reach Bedrock knowledge bases, web search, and AWS Context through an AgentCore Gateway. Each search writes its hits as files and prints a preview of each.",
+      "nav": {
+        "group": "Sources",
+        "order": 2
+      }
+    },
+    {
+      "id": "source-mcp",
+      "source": "docs/user/sources/mcp.md",
+      "slug": "sources/mcp",
+      "title": "MCP source",
+      "description": "Connect a supported MCP server so Stash can call its tools, save result files that fit the mount limits, and show the agent compact views.",
+      "nav": {
+        "group": "Sources",
+        "order": 3
+      }
+    },
+    {
+      "id": "source-plugin",
+      "source": "docs/user/sources/plugin.md",
+      "slug": "sources/plugin",
+      "title": "Plugin source",
+      "description": "Mount any store as a Stash source with a small program that speaks the plugin protocol: what it can serve, how to configure it, and how Stash runs it.",
+      "nav": {
+        "group": "Sources",
+        "order": 4
+      }
+    },
+    {
+      "id": "write-a-plugin",
+      "source": "docs/user/sources/write-a-plugin.md",
+      "slug": "sources/write-a-plugin",
+      "title": "Write a plugin",
+      "description": "Write a Stash source plugin in Python with the plugin SDK, shape its records as files, add it to a mount, and publish it as a stash-source package.",
+      "nav": {
+        "group": "Sources",
+        "order": 5
+      }
+    },
+    {
+      "id": "harnesses",
+      "source": "docs/user/integrations/harnesses.md",
+      "slug": "integrations/harnesses",
+      "title": "Supported harnesses and frameworks",
+      "description": "The harnesses and frameworks that Stash supports: Claude Code, Codex, Kiro, and Strands Agents, where Stash runs, and how to attach once for every session.",
+      "nav": {
+        "group": "Integrations",
+        "order": 1
+      }
+    },
+    {
+      "id": "claude-code",
+      "source": "docs/user/integrations/claude-code.md",
+      "slug": "integrations/claude-code",
+      "title": "Claude Code",
+      "description": "Connect Claude Code to a Stash mount with stash attach: the files it writes, how to trust the workspace, how to avoid duplicate tools, and how to check it.",
+      "nav": {
+        "group": "Integrations",
+        "order": 2
+      }
+    },
+    {
+      "id": "codex",
+      "source": "docs/user/integrations/codex.md",
+      "slug": "integrations/codex",
+      "title": "Codex",
+      "description": "Connect Codex to a Stash mount with stash attach: files it writes, how to trust the project and hooks, avoid duplicate tools, and check the result.",
+      "nav": {
+        "group": "Integrations",
+        "order": 3
+      }
+    },
+    {
+      "id": "kiro",
+      "source": "docs/user/integrations/kiro.md",
+      "slug": "integrations/kiro",
+      "title": "Kiro",
+      "description": "Connect Kiro v3 to a Stash mount with stash attach: the files it writes, how to save notes without a prompt, how to avoid duplicate tools, and how to check it.",
+      "nav": {
+        "group": "Integrations",
+        "order": 4
+      }
+    },
+    {
+      "id": "strands-agents",
+      "source": "docs/user/integrations/strands.md",
+      "slug": "integrations/strands-agents",
+      "title": "Strands Agents",
+      "description": "Give a Strands agent or the Strands Harness a Stash mount with the StrandsStash memory manager, in Python or TypeScript, and check its write-back.",
+      "nav": {
+        "group": "Integrations",
+        "order": 5
+      }
+    },
+    {
+      "id": "agentcore-runtime",
+      "source": "docs/user/integrations/agentcore-runtime.md",
+      "slug": "integrations/agentcore-runtime",
+      "title": "Deploy on AgentCore Runtime",
+      "description": "Run Stash beside an agent on AgentCore Runtime, with one session-scoped home and mount for each Runtime session, set up with create --session-id.",
+      "nav": {
+        "group": "Integrations",
+        "order": 6
+      }
+    },
+    {
+      "id": "box",
+      "source": "docs/user/integrations/box.md",
+      "slug": "integrations/box",
+      "title": "Run an agent in a box",
+      "description": "Give an agent in a Strands Box sandbox a Stash mount: attach the project, run it with the @box/stash pack, and limit it to one mount with a policy.",
+      "nav": {
+        "group": "Integrations",
+        "order": 7
+      }
+    },
+    {
+      "id": "local-store",
+      "source": "docs/user/integrations/local-store.md",
+      "slug": "integrations/local-store",
+      "title": "The local store",
+      "description": "The notes and the scratchpad of each mount: how an agent saves a note, the four sections of a note, its limits, and how notes reach other hosts through memory.",
+      "nav": {
+        "group": "Integrations",
+        "order": 8
+      }
+    },
+    {
+      "id": "cli-reference",
+      "source": "docs/user/commands.md",
+      "slug": "reference/cli",
+      "title": "Command reference",
+      "description": "Every stash command, its flags, output, and exit codes: daemon, configure, create, bind, delete, attach, search, tool calls, notes, compact, and redrive.",
+      "nav": {
+        "group": "Reference",
+        "order": 1
+      }
+    },
+    {
+      "id": "configuration-reference",
+      "source": "docs/user/configuration.md",
+      "slug": "reference/configuration",
+      "title": "Configuration reference",
+      "description": "Every key of a Stash config file: the mount point, the cache, harnesses, each kind of source, write-back, note requests, telemetry, and template variables.",
+      "nav": {
+        "group": "Reference",
+        "order": 2
+      }
+    },
+    {
+      "id": "plugin-protocol",
+      "source": "docs/user/plugins.md",
+      "slug": "reference/plugin-protocol",
+      "title": "Plugin protocol",
+      "description": "The JSON-RPC protocol over stdio that a Stash plugin serves: initialize, list, get, search, plan, and ingest, with the record shape and the error codes.",
+      "nav": {
+        "group": "Reference",
+        "order": 3
+      }
+    }
+  ]
+}

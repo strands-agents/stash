@@ -1,0 +1,15 @@
+.idea
+target
+
+# Local agent working material.
+/.agents/explorations/
+
+# The bytecode that Python writes when the unit suite runs the plugin SDK.
+__pycache__/
+
+# npm: scripts/generate-npm-packages.mjs writes the platform packages here.
+/npm/
+*.tgz
+
+# Written by `cargo about` in the release workflow.
+/THIRD_PARTY_LICENSES

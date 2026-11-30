@@ -1,0 +1,40 @@
+name: Task
+description: One logical change that one pull request does.
+title: "<type>(<scope>): <the commit subject>"
+type: Task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The title is the commit subject of the pull request, for example `fix(daemon): mark a mount failed when its source cannot start`.
+        If the Task is part of a Feature, open it from the Feature with "Create sub-issue", or ask a maintainer to link it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is wrong today, and what it costs.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Change
+      description: What to change, in which owner (AGENTS.md "Crates"). The symbols, files, and tests to start from.
+    validations:
+      required: true
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: The scope. Each item is a check that a reviewer can do, such as a test name or a command and its output.
+      placeholder: "- [ ] `a_test_name_that_states_the_guarantee` passes"
+    validations:
+      required: true
+  - type: textarea
+    id: interfaces
+    attributes:
+      label: Interfaces
+      description: Each surface in the AGENTS.md STOP table that the Task moves, and what breaks. Write "None" if no surface moves.
+      value: None
+    validations:
+      required: true

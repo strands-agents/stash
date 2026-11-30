@@ -1,0 +1,41 @@
+name: Bug
+description: A defect. One pull request fixes it.
+title: "fix(<scope>): <what is true after the fix>"
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The title is the commit subject of the fix, for example `fix(cli): exit 1 when status cannot reach the daemon`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What happens, and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduce
+      description: The commands from a clean HOME, the output of `stash --version`, the platform, and the harness.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Change
+      description: The cause and the fix, if you know them. A maintainer completes this before adding the `ready` label.
+  - type: textarea
+    id: done-when
+    attributes:
+      label: Done when
+      description: The test that shows the defect and then passes, and each other check. A maintainer completes this before adding the `ready` label.
+      placeholder: "- [ ] `a_test_that_fails_before_the_fix` passes"
+  - type: textarea
+    id: interfaces
+    attributes:
+      label: Interfaces
+      description: Each surface in the AGENTS.md STOP table that the fix moves. Write "None" if no surface moves.
+      value: None

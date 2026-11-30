@@ -1,0 +1,20 @@
+{#- The `SessionStart` digest: what the mount holds now. It names no command,
+    because the steering, which the agent gets first, has them. -#}
+## Context mounted at `{{ mount_point }}`
+
+{% if words -%}
+Recent topics, from the searches that found the files used last: {{ words | join(", ") }}.
+
+{% endif -%}
+What each source holds now:
+
+{% for source in sources -%}
+{% if source.records -%}
+- `{{ source.path }}/` — {{ source.records }} file(s)
+{{ source.tree }}
+{%- else -%}
+- `{{ source.path }}/` — nothing loaded yet
+{% endif -%}
+{% if source.failures %}  Did not load, so this may be partial: {{ source.failures }}
+{% endif -%}
+{% endfor -%}

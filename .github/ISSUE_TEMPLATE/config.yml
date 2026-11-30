@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Strands Agents documentation
+    url: https://strandsagents.com
+    about: Guides and references for the Strands Agents projects.
+  - name: Strands Discord
+    url: https://discord.gg/strands
+    about: Ask a question or talk with the community.

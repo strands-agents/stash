@@ -1,0 +1,25 @@
+{
+  "name": "@strands-agents/stash",
+  "version": "0.0.0",
+  "description": "The stash CLI",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/strands-agents/stash.git"
+  },
+  "homepage": "https://github.com/strands-agents/stash",
+  "bugs": "https://github.com/strands-agents/stash/issues",
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "bin": {
+    "stash": "bin/stash.js"
+  },
+  "files": [
+    "bin/stash.js",
+    "NOTICE"
+  ]
+}

@@ -1,0 +1,17 @@
+### {{ call.sources_title }}
+
+Sources of this mount:
+{%- for source in sources %}
+- `{{ source.name }}` (`/{{ source.path }}/`, {{ source.kind }}): {{ source.description }}
+{%- if source.tools %}
+  {{ call.tools_of(source) }}{% for tool in source.tools %}`{{ tool }}`{% if not loop.last %}, {% endif %}{% endfor %}
+  {%- if source.more_tools %}, and {{ source.more_tools }} more{{ call.list_more(source) }}{% endif %}.
+{%- endif %}
+{%- endfor %}
+{{ call.after_sources }}
+```bash
+cat {{ mount_alias }}/_sources/<source>.md
+```
+
+Each page tells what the source holds, its path in the mount, and what it supports: files to read, search, and tools.
+Read the page before your first search, in its own command: do not chain it with a search, because the page says how to write the search.

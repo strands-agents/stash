@@ -1,0 +1,14 @@
+# Dependabot opens a pull request when a pinned tool has a new release. It
+# reads the hashed requirements file of the release tools and the versions of
+# the GitHub Actions. It cannot read a `--version` of `cargo install` or of
+# `npm install -g` in a workflow, so those pins are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /.github/requirements
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

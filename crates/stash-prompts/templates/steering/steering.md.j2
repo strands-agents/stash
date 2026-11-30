@@ -1,0 +1,26 @@
+{#- The order of the blocks. Only this file chooses which blocks go in. -#}
+{%- import via ~ ".md.j2" as call -%}
+{% include "mount.md.j2" %}
+
+{% include "sources.md.j2" %}
+
+{% include "search.md.j2" %}
+
+{% include "tools.md.j2" %}
+{%- if notes_remote %}
+
+{% include "notes_remote.md.j2" %}
+{%- elif extraction %}
+
+{% include "notes_local.md.j2" %}
+{%- endif %}
+{%- if writes %}
+
+{% include "written.md.j2" %}
+{%- endif %}
+{%- if extraction %}
+
+{% include "note_taking.md.j2" %}
+{%- endif %}
+
+{% include "rules.md.j2" %}

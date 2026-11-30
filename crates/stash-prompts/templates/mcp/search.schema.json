@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "required": ["query", "path"],
+  "properties": {
+    "query": {
+      "type": "string",
+      "description": "What to find, in words."
+    },
+    "path": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Each source to search, as `/<source-path>/*`, for example `/agentcore-memory/team/*`. The `_sources/` pages give the path of each source."
+    },
+    "top_k": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10,
+      "description": "The most hits for each path."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 9704d0d03b04e04dcb4fcf5caa1fab511468ff206b0c183cfd85a9b00acec626 # shrinks to text = "zebra", budget = 0
+cc a53857c1e3032f66a796ecc788969a1bee04c3e13a7307ed39f4cecff47344e7 # shrinks to text = "\n1. safety Dr. harboure\u{301}crossing\n\n日本ennmzwnqveuhsxicuvfhovgvbfgixahihandcbpxkqzrtdsnnuejutthchxidperyhygegqguithsngaxceseieyafeodeafikzaoyljlhhcbddveimdoursmlclxkbflfryarijuukalmrnxgnxenabtuofjnynfdbbjzrwjdvgfrlpnjkgckkmtvwoacvqnlnsgwklzodnxfwbncwrbwftawdfghexdbpwozkflwmjmcjfeipsypjravfcdcn\n1. \n#  Dr. harboure\u{301}"

@@ -1,0 +1,46 @@
+name: Tag the commit and create the GitHub release
+description: >-
+  Push the tag on the pinned commit, and create its GitHub release with the
+  drafted notes. Each step is skipped when a run before it did it, so the job
+  can run again after a failure. A tag of the same name on another commit
+  stops the job. The job must check out the repository with
+  `persist-credentials: true`, because it pushes the tag with git. The releases
+  API refuses to create a tag with the `GITHUB_TOKEN` (cli/cli#9514), and a
+  push of the ref with the same token works.
+
+inputs:
+  new-tag:
+    description: The tag to create.
+    required: true
+  release-sha:
+    description: The commit to tag.
+    required: true
+  notes-file:
+    description: The release notes.
+    required: true
+  latest:
+    description: >-
+      `true` marks the release as the latest one. The `stash` releases are,
+      because `releases/latest/download/<asset>` must give their files.
+    required: true
+  assets:
+    description: Files to attach, one glob for each line. Empty attaches none.
+    required: false
+    default: ""
+  token:
+    description: The token that creates the release.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        NEW_TAG: ${{ inputs.new-tag }}
+        RELEASE_SHA: ${{ inputs.release-sha }}
+        NOTES_FILE: ${{ inputs.notes-file }}
+        LATEST: ${{ inputs.latest }}
+        ASSETS: ${{ inputs.assets }}
+      run: '"$GITHUB_ACTION_PATH/tag.sh"'

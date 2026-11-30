@@ -1,0 +1,6 @@
+mount_point = "/tmp/stash"
+
+[sources.team-memory]
+kind = "agentcore-memory"
+arn = "arn:aws:bedrock-agentcore:us-east-1:123456789012:memory/example-memory-0123456789"
+auth = { sigv4 = {} }

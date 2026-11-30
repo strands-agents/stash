@@ -1,0 +1,10 @@
+# The box that app.py runs agent.py in, with `box run <this file>` from the session's mount.
+packs = ["@box/stash", "strands-agent"]
+policies = ["policy.dw"]
+
+[profile]
+name = "stash-strands-agent"
+
+# The project is the Stash mount. The agent and its tools read it, and change nothing in it.
+[project]
+access = "read"

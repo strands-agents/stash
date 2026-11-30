@@ -1,0 +1,17 @@
+// The box's shell runs the agent's commands. Each file a command touches is its own decision.
+@id("shell_commands")
+permit (principal, action == Box::Action::"shell:exec", resource);
+
+@id("dev_null")
+permit (principal, action in [Box::Action::"fs:read", Box::Action::"fs:write"], resource)
+when { context.input.path == "/dev/null" };
+
+// @box/stash lets the box start each stash command. Keep the agent and the Strands store to the
+// research mount, and to the search and hook commands.
+@id("stash_only_research")
+forbid (principal, action == Box::Action::"shell:spawn", resource)
+when {
+  context.input.program == "stash" &&
+  !(context.input.command like "stash search research *" ||
+    context.input.command like "stash hook --name research *")
+};

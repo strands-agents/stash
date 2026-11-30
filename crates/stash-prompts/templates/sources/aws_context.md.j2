@@ -1,0 +1,15 @@
+{#- The rules of an aws-context search, after the target on its `_sources/` page.
+    `agent_context_id`: the source's `context_graph_id`. `id_tools`: the other
+    tools of the target that take an `agentContextId`; a search sends it itself. -#}
+Write each search as one complete question in natural language, not as keywords.
+When the user's question is what you need answered, pass it word for word, and add nothing.
+When you must produce something yourself, such as a SQL query, ask for what you need to build it instead, for example the tables and columns that relate to the question.
+Do not shorten the question: the source answers it with its own retrieval agent, and a shortened question gets a narrower answer.
+One search can also do one of these jobs:
+- Name the tables and columns that relate to your question.
+- Write a SQL query for your question.
+- Run a SQL query and give its results: put the SQL in the question, and ask the source to run it.
+{%- if id_tools %}
+
+Its agent context id is `{{ agent_context_id }}`. Pass it as `agentContextId` in each call of {% for tool in id_tools %}`{{ tool }}`{% if not loop.last %}, {% endif %}{% endfor %}.
+{%- endif %}

@@ -1,0 +1,11 @@
+### Notes of earlier sessions
+
+The notes of earlier sessions are read-only Markdown files in `{{ notes }}/`. At
+the start of each session you get a list of them, with the topic and first line of
+each. Search them at the moments that "When to search" names:
+
+- `grep -ri '<term>' {{ notes }}/` shows the lines of each note that mention a term.
+
+Prefer `grep` to `cat`: the matching lines are usually enough. Read a whole note
+only when its lines are not enough: `cat {{ notes }}/*/<topic>.md` opens the note
+of a topic.

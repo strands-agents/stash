@@ -1,0 +1,17 @@
+[package]
+name = "stash-path"
+description = "Validated virtual namespace path value objects for Stash."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "stash_path"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { workspace = true }
+
+[lints]
+workspace = true

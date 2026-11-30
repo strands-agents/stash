@@ -1,0 +1,51 @@
+[package]
+name = "stash-daemon"
+description = "Long-lived supervisor that mounts and serves Stash mounts, plus the control-socket protocol its clients speak."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+stash-prompts = { workspace = true }
+stash-config = { workspace = true }
+stash-core = { workspace = true }
+stash-path = { workspace = true }
+stash-backend = { workspace = true }
+stash-backend-agentcore-memory = { path = "../backends/agentcore-memory" }
+stash-backend-local = { workspace = true }
+stash-persistence = { workspace = true }
+stash-sync = { workspace = true }
+stash-telemetry = { workspace = true }
+fastrand = "2"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+libc = { workspace = true }
+# Declared as the other crates declare it, so that the graph keeps one copy.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+serde = { workspace = true }
+serde_json = "1"
+sha2 = "0.11"
+thiserror = { workspace = true }
+tokio = { workspace = true, features = [
+    "rt",
+    "rt-multi-thread",
+    "macros",
+    "net",
+    "io-util",
+    "signal",
+    "sync",
+    "time",
+] }
+tokio-util = { workspace = true, features = ["rt"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+async-trait = { workspace = true }
+stash-backend = { workspace = true, features = ["testing"] }
+stash-core = { workspace = true, features = ["testing"] }
+stash-telemetry = { workspace = true, features = ["testing"] }
+tracing-subscriber = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

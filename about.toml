@@ -1,0 +1,16 @@
+# The config of `cargo about`, which writes THIRD_PARTY_LICENSES for each
+# release archive. `accepted` is the `allow` list of deny.toml, and `make lint`
+# fails when the two differ.
+accepted = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "Unicode-3.0",
+  "Zlib",
+]
+ignore-build-dependencies = true
+ignore-dev-dependencies = true

@@ -1,0 +1,306 @@
+name: Release the Stash plugin SDK (Python)
+
+# A manual run on `main` releases a version of `strands-stash-plugin` to PyPI,
+# with the shape of `release.yml`: scan → test → build → draft notes → approve
+# → tag and release → upload → verify. The tag is
+# `strands-stash-plugin-python-v<version>`. `dry_run`, on by default, stops
+# after the notes, and tags and uploads nothing. `docs/design/releasing.md` says
+# how to run it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, such as 0.2.0, with no v
+        required: true
+        type: string
+      sha:
+        description: The commit to release, on main. Empty means the head of main
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: Build and check only, with no approval, tag, release, or upload
+        required: true
+        default: true
+        type: boolean
+  # A pull request that changes the package or this workflow runs the tests and
+  # the build at the placeholder version, so a change that breaks the package
+  # fails before a release.
+  pull_request:
+    paths:
+      - integrations/plugin-sdk/python/**
+      - .github/workflows/release-strands-stash-plugin-python.yml
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of its earlier commit. Releases
+# run one at a time, and never cancel each other.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'release' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: integrations/plugin-sdk/python
+
+env:
+  # A pull request builds the placeholder version of `pyproject.toml`.
+  VERSION: ${{ inputs.version || '0.0.0' }}
+
+jobs:
+  scan-commits:
+    name: Check the version and pin the commit
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    outputs:
+      release_sha: ${{ steps.scan.outputs.release_sha }}
+      prev_tag: ${{ steps.scan.outputs.prev_tag }}
+      new_tag: ${{ steps.scan.outputs.new_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - id: scan
+        uses: ./.github/actions/scan-release
+        with:
+          version: ${{ inputs.version }}
+          sha: ${{ inputs.sha }}
+          tag-prefix: strands-stash-plugin-python-v
+          path: integrations/plugin-sdk/python
+
+  # The package has no dependencies, so each job differs only in its Python:
+  # the lowest that `requires-python` allows, and the newest.
+  test:
+    name: Test (Python ${{ matrix.python }})
+    needs: scan-commits
+    # A pull request has no scan, and a release needs one that passed.
+    if: ${{ !cancelled() && (needs.scan-commits.result == 'success' || github.event_name == 'pull_request') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.14"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PYTHON: ${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Run the tests
+        run: |
+          uv venv --python "$PYTHON" .venv
+          .venv/bin/python -m unittest discover -s tests
+
+  build:
+    name: Build and check the sdist and the wheel
+    needs: [scan-commits, test]
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/stamp-version
+        with:
+          version: ${{ env.VERSION }}
+          pyproject: integrations/plugin-sdk/python/pyproject.toml
+
+      # `uv build` takes the newest setuptools, so this step builds once with
+      # the floor in `build-system.requires`. A floor that is too low fails here.
+      - name: Build with the lowest setuptools that pyproject.toml allows
+        run: |
+          floor=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["build-system"]["requires"][0].removeprefix("setuptools>="))')
+          echo "setuptools==$floor.*" > "$RUNNER_TEMP/floor.txt"
+          uv build --build-constraint "$RUNNER_TEMP/floor.txt" --out-dir "$RUNNER_TEMP/floor"
+
+      - name: Build the sdist and the wheel
+        run: uv build --out-dir dist
+
+      - name: Check the metadata and the files of each distribution
+        run: |
+          set -euo pipefail
+          uvx twine==7.0.0 check --strict dist/*
+          wheel="dist/strands_stash_plugin-$VERSION-py3-none-any.whl"
+          sdist="dist/strands_stash_plugin-$VERSION.tar.gz"
+          built=(dist/*)
+          [ "${#built[@]}" = 2 ] || { echo "::error::expected 2 files in dist: ${built[*]}"; exit 1; }
+          # Each listing goes to a variable first: `grep -q` stops reading at
+          # the first match, and `pipefail` would fail the listing.
+          files=$(unzip -Z1 "$wheel")
+          for file in stash_plugin/py.typed \
+                      "strands_stash_plugin-$VERSION.dist-info/licenses/LICENSE" \
+                      "strands_stash_plugin-$VERSION.dist-info/licenses/NOTICE"; do
+            grep -qx "$file" <<< "$files" || { echo "::error::$wheel has no $file"; exit 1; }
+          done
+          files=$(tar -tzf "$sdist")
+          for file in LICENSE NOTICE src/stash_plugin/py.typed examples/notes.py examples/perplexity.py; do
+            grep -qx "strands_stash_plugin-$VERSION/$file" <<< "$files" \
+              || { echo "::error::$sdist has no $file"; exit 1; }
+          done
+
+      - name: Install each distribution in a new environment, and import it
+        run: |
+          set -euo pipefail
+          for dist in dist/*; do
+            rm -rf "$RUNNER_TEMP/venv"
+            uv venv --python 3.9 "$RUNNER_TEMP/venv"
+            uv pip install --python "$RUNNER_TEMP/venv" "$dist"
+            "$RUNNER_TEMP/venv/bin/python" -I -c 'from stash_plugin import Failure, Plugin, Record'
+          done
+
+      # The artifact has the name of a release, so a pull request run keeps none.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: strands-stash-plugin-${{ env.VERSION }}
+          path: integrations/plugin-sdk/python/dist/*
+          if-no-files-found: error
+
+  draft-notes:
+    name: Draft the release notes
+    needs: [scan-commits, build]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-notes
+        with:
+          prev-tag: ${{ needs.scan-commits.outputs.prev_tag }}
+          release-sha: ${{ needs.scan-commits.outputs.release_sha }}
+          new-tag: ${{ needs.scan-commits.outputs.new_tag }}
+          package: "`strands-stash-plugin` (PyPI)"
+          path: integrations/plugin-sdk/python
+          dry-run: ${{ inputs.dry_run }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  approve-release:
+    name: Wait for the approval
+    needs: [scan-commits, draft-notes]
+    if: ${{ !cancelled() && needs.draft-notes.result == 'success' && inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    environment: release-gate
+    permissions: {}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Acknowledge the approval
+        env:
+          NEW_TAG: ${{ needs.scan-commits.outputs.new_tag }}
+          RELEASE_SHA: ${{ needs.scan-commits.outputs.release_sha }}
+        run: echo "Approved to release $NEW_TAG at $RELEASE_SHA."
+
+  # The release of the package is never "Latest": `releases/latest/download`
+  # must give the files of the `stash` release.
+  create-gh-release:
+    name: Tag the commit and create the release
+    needs: [scan-commits, draft-notes, approve-release]
+    if: ${{ !cancelled() && needs.approve-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+          persist-credentials: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+
+      - uses: ./.github/actions/tag-release
+        with:
+          new-tag: ${{ needs.scan-commits.outputs.new_tag }}
+          release-sha: ${{ needs.scan-commits.outputs.release_sha }}
+          notes-file: release-notes.md
+          latest: false
+          token: ${{ github.token }}
+
+  # Trusted publishing: PyPI trusts the OIDC token of this workflow in
+  # `strands-agents/stash`, so the job holds no PyPI token. PyPI refuses the
+  # token of another repository, so the job does not run there.
+  upload:
+    name: Upload to PyPI
+    needs: [build, create-gh-release]
+    if: ${{ !cancelled() && needs.create-gh-release.result == 'success' && github.repository == 'strands-agents/stash' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: strands-stash-plugin-${{ env.VERSION }}
+          path: dist
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # PyPI can take minutes to show a new version. A query that adds a changing
+  # parameter does not get a cached "not found" answer.
+  verify-published:
+    name: Check the version on PyPI
+    needs: upload
+    if: ${{ !cancelled() && needs.upload.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Wait for the version on PyPI
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl -sf "https://pypi.org/pypi/strands-stash-plugin/$VERSION/json?t=$(date +%s)" > /dev/null; then
+              echo "strands-stash-plugin $VERSION is on PyPI."
+              exit 0
+            fi
+            echo "attempt $attempt/30: strands-stash-plugin $VERSION is not on PyPI yet"
+            sleep 10
+          done
+          echo "::error::strands-stash-plugin $VERSION is not on PyPI after 5 minutes"
+          exit 1

@@ -1,0 +1,34 @@
+{# A reflection, which the episodic strategy stores as JSON. #}
+{% set reflection = text | fromjson %}
+{% set laid_out %}
+{% if reflection is mapping %}
+    {% set title = reflection.title | default(none) %}
+    {% if title is string and title | trim %}
+# {{ title | trim }}
+
+    {% endif %}
+    {% for field, heading in [
+        ("use_cases", "Use cases"),
+        ("hints", "Hints"),
+        ("confidence", "Confidence"),
+    ] %}
+        {% set value = reflection[field] | default(none) %}
+        {% if value is string and value | trim %}
+## {{ heading }}
+
+{{ value | trim }}
+
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{% endset %}
+{% if laid_out | trim %}{{ laid_out | trim }}{% else %}{{ text }}{% endif %}
+{% if fetched_at or metadata +%}
+
+````yaml
+{% if fetched_at and "stash-fetched-at" not in (metadata or {}) %}
+stash-fetched-at: "{{ fetched_at }}"
+{% endif %}
+{% if metadata %}
+{{ metadata | yaml }}{% endif %}````
+{% endif %}

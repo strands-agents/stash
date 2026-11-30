@@ -1,0 +1,45 @@
+[package]
+name = "stash-cli"
+description = "Thin dispatcher binary: init / mount / unmount / status / hook. Domain logic lives in the library crates it wires together."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+autolib = false
+
+[[bin]]
+name = "stash"
+path = "src/main.rs"
+
+[dependencies]
+stash-prompts = { workspace = true }
+stash-backend = { workspace = true }
+stash-daemon = { workspace = true }
+stash-core = { workspace = true }
+stash-backend-local = { workspace = true }
+stash-persistence = { workspace = true }
+stash-config = { workspace = true }
+stash-sync = { workspace = true }
+stash-telemetry = { workspace = true }
+clap = { workspace = true }
+libc = { workspace = true }
+# `run_within` kills the process group of a command at its time limit.
+rustix = { workspace = true, features = ["process", "pty"] }
+tracing = { workspace = true }
+# `fmt` writes the log, and `env-filter` reads `RUST_LOG`.
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+anstream = "1"
+anstyle = "1"
+serde = { workspace = true }
+serde_json = "1"
+# The steering text is a template file; no template feature beyond rendering is used.
+minijinja = { version = "3", default-features = false }
+cliclack = "0.5"
+toml_edit = "0.25.19"
+time = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true

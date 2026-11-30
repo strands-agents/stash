@@ -1,0 +1,72 @@
+# The sample's Strands agent, agent.py, as the box's agent. app.py sets the session's values in
+# the environment of `box run`, and the inputs read them from there.
+[pack]
+name = "strands-agent"
+version = 1
+kind = "agent"
+extend = ["@box/base"]
+
+[inputs.strands.python]
+description = "The Python interpreter."
+type = "program"
+program = "python3.13"
+search = ["/usr/bin"]
+
+[inputs.strands.site-packages]
+description = "The site-packages directory with strands-agents and strands-stash-memory-manager."
+default = "/opt/venv/lib/python3.13/site-packages"
+
+[inputs.strands.region]
+description = "The AWS region of the Runtime, which serves the model."
+from = "env:AWS_REGION"
+pattern = "[a-z]{2}(-[a-z]+)?-(central|north|south|east|west)+-[0-9]+"
+
+[inputs.strands.model]
+description = "The Bedrock model ID."
+from = "env:BEDROCK_MODEL_ID"
+
+[inputs.stash.config]
+description = "The Stash mount config that StrandsStash reads."
+from = "env:STASH_CONFIG"
+
+[inputs.stash.session-id]
+description = "The Runtime session ID."
+from = "env:STASH_SESSION_ID"
+
+[inputs.stash.mount-name]
+description = "The Stash mount."
+from = "env:STASH_MOUNT_NAME"
+
+# The prompt is the agent's argument, after `--` on `box run`.
+[run]
+command = ["${{ inputs.strands.python }}", "-P", "-s", "-B", "${{ pack }}/agent.py"]
+
+[storage]
+directories = ["tmp"]
+
+# The box does not start Python from the venv, so the venv's packages come in PYTHONPATH.
+[env]
+PYTHONPATH = "${{ inputs.strands.site-packages }}"
+TMPDIR = "${{ storage.tmp }}"
+AWS_REGION = "${{ inputs.strands.region }}"
+AWS_EC2_METADATA_DISABLED = "true"
+BEDROCK_MODEL_ID = "${{ inputs.strands.model }}"
+STASH_CONFIG = "${{ inputs.stash.config }}"
+STASH_SESSION_ID = "${{ inputs.stash.session-id }}"
+STASH_MOUNT_NAME = "${{ inputs.stash.mount-name }}"
+
+# Python's standard library and the libraries it links, the venv's packages, and this pack.
+[filesystem]
+read = ["/usr/lib64", "/usr/lib", "${{ inputs.strands.site-packages }}", "${{ pack }}"]
+read_file = ["${{ inputs.stash.config }}"]
+exec = [
+    "${{ inputs.strands.python }}",
+    "/usr/lib64/python3.13/lib-dynload",
+    "${{ inputs.strands.site-packages }}",
+]
+
+# The box signs each Bedrock request with the Runtime's role, outside the box. The agent holds no
+# AWS credentials.
+[egress.bedrock]
+destinations = ["bedrock-runtime.${{ inputs.strands.region }}.amazonaws.com"]
+secret.ref = "aws://"

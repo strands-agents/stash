@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 14f8447c8d5bcdc73d02098b2db73bdad19384eec6c6a879c6595ddb5d390717 # shrinks to records = [Object {"-Qyx6_": Object {}, "5e-_20": Null, "_": Null}, Object {"-Qyx6_": Object {"¡": Null}, "5e-_20": Null, "_": Null}], name = Some("cokr"), wrappers = ["gxndxr", "vpyhl"]
+cc 5248bc2452403c89da1ba01cc757cfce4258586604b604a4c2be2d272a20cd1b # shrinks to records = [Object {"a4w3-": Null, "g": Null, "pO2_E": Null}, Object {"a4w3-": Null, "g": Null, "pO2_E": Null}, Object {"a4w3-": Null, "g": Null, "pO2_E": Null}], drops = [Some(2), Some(1), None, Some(3), Some(1), Some(2), Some(4), None]

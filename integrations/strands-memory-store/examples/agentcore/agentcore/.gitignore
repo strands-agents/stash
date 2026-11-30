@@ -1,0 +1,6 @@
+# Secrets
+.env.local
+
+# AgentCore CLI internals
+.cli/*
+.cache/*

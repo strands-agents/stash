@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="stash-large-tool-result" viewBox="0 0 1048 616" width="1048" height="616" role="img" aria-label="One large tool result. The agent searches the issue tracker, an MCP server, and needs only a few records. 1, the tracker returns 2,000 records, 144 KiB of JSON, to the Stash daemon. 2, the daemon writes the full result to the mount, all 2,000 records in one file, and gives the context window a preview: a compact table of items with number, title, and state, then 'and 1840 more records of items', which is 8% of the result in this example. The preview names the file. 3, the next step runs one jq filter on the file, and only the rows the agent needs enter the context window. The rule: a result of up to 20,000 characters shows whole; a longer result, like this one, shows a preview.">
+  <style>
+    :where(.stash-large-tool-result) { font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+    :where(.stash-large-tool-result .dg-bg), :where(.stash-large-tool-result .dg-mask) { fill: #ffffff; }
+    :where(.stash-large-tool-result .dg-zone) { fill: #f7f7f7; stroke: rgba(0, 0, 0, 0.16); stroke-width: 1; }
+    :where(.stash-large-tool-result .dg-zone.is-boundary) { fill: none; stroke: #666464; stroke-dasharray: 4 4; }
+    :where(.stash-large-tool-result .dg-mask.is-on-zone) { fill: #f7f7f7; }
+    :where(.stash-large-tool-result .dg-node) { fill: #ffffff; stroke: #3d3b3b; stroke-width: 1; }
+    :where(.stash-large-tool-result .dg-node.is-input) { fill: #f2f2f2; stroke: #666464; }
+    :where(.stash-large-tool-result .dg-node.is-focal) { fill: #e8f3ee; stroke: #007a3d; }
+    :where(.stash-large-tool-result .dg-node.is-event) { fill: #ededed; stroke: rgba(0, 0, 0, 0.4); }
+    :where(.stash-large-tool-result .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-large-tool-result .dg-badge) { fill: #000000; stroke: #000000; }
+    :where(.stash-large-tool-result .dg-node.is-hub) { fill: #000000; stroke: #3d3b3b; }
+    :where(.stash-large-tool-result .is-hub-text), :where(.stash-large-tool-result .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-large-tool-result .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-large-tool-result .dg-msg) { fill: #3d3b3b; font-size: 12px; }
+    :where(.stash-large-tool-result .dg-bar) { fill: rgba(0, 0, 0, 0.4); }
+    :where(.stash-large-tool-result .dg-bar.is-ink) { fill: #000000; }
+    :where(.stash-large-tool-result .dg-bar.is-accent) { fill: #007a3d; }
+    :where(.stash-large-tool-result .dg-track) { fill: #ffffff; stroke: rgba(0, 0, 0, 0.4); stroke-width: 1; }
+    :where(.stash-large-tool-result .dg-edge) { fill: none; stroke: #666464; stroke-width: 1.25; }
+    :where(.stash-large-tool-result .dg-edge.is-accent) { stroke: #007a3d; stroke-width: 1.5; }
+    :where(.stash-large-tool-result .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-large-tool-result .dg-head) { fill: #666464; }
+    :where(.stash-large-tool-result .dg-head.is-accent) { fill: #007a3d; }
+    :where(.stash-large-tool-result .dg-name) { fill: #000000; font-size: 14px; font-weight: 600; }
+    :where(.stash-large-tool-result .dg-sub) { fill: #666464; font-size: 12px; }
+    :where(.stash-large-tool-result .dg-code), :where(.stash-large-tool-result .dg-label), :where(.stash-large-tool-result .dg-eyebrow) { fill: #666464; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-large-tool-result .dg-code) { font-size: 11.5px; }
+    :where(.stash-large-tool-result .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-large-tool-result .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-large-tool-result .dg-note) { fill: #666464; font-size: 12px; font-style: italic; }
+    :where(.stash-large-tool-result .dg-badge-text) { fill: #ffffff; }
+    :where(.stash-large-tool-result .is-hub-text) { fill: #ffffff; }
+    :where(.stash-large-tool-result .dg-label.is-accent), :where(.stash-large-tool-result .is-focal-text) { fill: #007a3d; }
+    :where(.stash-large-tool-result .dg-node.is-context) { fill: #fde2b4; stroke: #b35900; }
+    :where(.stash-large-tool-result .dg-node.is-context-box) { stroke: #b35900; stroke-width: 1.5; }
+    :where(.stash-large-tool-result .dg-edge.is-context) { stroke: #b35900; stroke-width: 1.5; }
+    :where(.stash-large-tool-result .dg-head.is-context) { fill: #b35900; }
+    :where(.stash-large-tool-result .is-context-text) { fill: #b35900; }
+    @media (prefers-color-scheme: dark) {
+    :where(.stash-large-tool-result .dg-bg), :where(.stash-large-tool-result .dg-mask) { fill: #000000; }
+    :where(.stash-large-tool-result .dg-zone) { fill: #080808; stroke: rgba(255, 255, 255, 0.16); stroke-width: 1; }
+    :where(.stash-large-tool-result .dg-zone.is-boundary) { fill: none; stroke: #999696; stroke-dasharray: 4 4; }
+    :where(.stash-large-tool-result .dg-mask.is-on-zone) { fill: #080808; }
+    :where(.stash-large-tool-result .dg-node) { fill: #000000; stroke: #c9c6c6; stroke-width: 1; }
+    :where(.stash-large-tool-result .dg-node.is-input) { fill: #0d0d0d; stroke: #999696; }
+    :where(.stash-large-tool-result .dg-node.is-focal) { fill: #00120a; stroke: #00cc60; }
+    :where(.stash-large-tool-result .dg-node.is-event) { fill: #121212; stroke: rgba(255, 255, 255, 0.4); }
+    :where(.stash-large-tool-result .dg-node.is-optional) { stroke-dasharray: 4 3; }
+    :where(.stash-large-tool-result .dg-badge) { fill: #ffffff; stroke: #ffffff; }
+    :where(.stash-large-tool-result .dg-node.is-hub) { fill: #2b2b2b; stroke: #c9c6c6; }
+    :where(.stash-large-tool-result .is-hub-text), :where(.stash-large-tool-result .dg-badge-text) { fill: #000000; }
+    :where(.stash-large-tool-result .dg-badge-text) { font-size: 11px; font-weight: 700; }
+    :where(.stash-large-tool-result .dg-msg) { fill: #c9c6c6; font-size: 12px; }
+    :where(.stash-large-tool-result .dg-bar) { fill: rgba(255, 255, 255, 0.4); }
+    :where(.stash-large-tool-result .dg-bar.is-ink) { fill: #ffffff; }
+    :where(.stash-large-tool-result .dg-bar.is-accent) { fill: #00cc60; }
+    :where(.stash-large-tool-result .dg-track) { fill: #000000; stroke: rgba(255, 255, 255, 0.4); stroke-width: 1; }
+    :where(.stash-large-tool-result .dg-edge) { fill: none; stroke: #999696; stroke-width: 1.25; }
+    :where(.stash-large-tool-result .dg-edge.is-accent) { stroke: #00cc60; stroke-width: 1.5; }
+    :where(.stash-large-tool-result .dg-edge.is-dashed) { stroke-dasharray: 4 3; }
+    :where(.stash-large-tool-result .dg-head) { fill: #999696; }
+    :where(.stash-large-tool-result .dg-head.is-accent) { fill: #00cc60; }
+    :where(.stash-large-tool-result .dg-name) { fill: #ffffff; font-size: 14px; font-weight: 600; }
+    :where(.stash-large-tool-result .dg-sub) { fill: #999696; font-size: 12px; }
+    :where(.stash-large-tool-result .dg-code), :where(.stash-large-tool-result .dg-label), :where(.stash-large-tool-result .dg-eyebrow) { fill: #999696; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    :where(.stash-large-tool-result .dg-code) { font-size: 11.5px; }
+    :where(.stash-large-tool-result .dg-label) { font-size: 10px; letter-spacing: 0.06em; }
+    :where(.stash-large-tool-result .dg-eyebrow) { font-size: 10px; font-weight: 500; letter-spacing: 0.12em; }
+    :where(.stash-large-tool-result .dg-note) { fill: #999696; font-size: 12px; font-style: italic; }
+    :where(.stash-large-tool-result .dg-badge-text) { fill: #000000; }
+    :where(.stash-large-tool-result .is-hub-text) { fill: #ffffff; }
+    :where(.stash-large-tool-result .dg-label.is-accent), :where(.stash-large-tool-result .is-focal-text) { fill: #00cc60; }
+    :where(.stash-large-tool-result .dg-node.is-context) { fill: #3b2a0d; stroke: #f5a524; }
+    :where(.stash-large-tool-result .dg-node.is-context-box) { stroke: #f5a524; stroke-width: 1.5; }
+    :where(.stash-large-tool-result .dg-edge.is-context) { stroke: #f5a524; stroke-width: 1.5; }
+    :where(.stash-large-tool-result .dg-head.is-context) { fill: #f5a524; }
+    :where(.stash-large-tool-result .is-context-text) { fill: #f5a524; }
+    }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-accent" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-accent" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+    <marker id="arrow-context" viewBox="0 0 8 6" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">
+      <path class="dg-head is-context" d="M0,0 L8,3 L0,6 Z"/>
+    </marker>
+  </defs>
+  <rect class="dg-bg" width="1048" height="616"/>
+  <!-- Type: fan-out. Story: the full result goes to the mount, the model gets a compact preview that names the file, and one filter on the file gives the rows it needs. -->
+  <text class="dg-sub" x="16" y="196">The agent searches the issue tracker.</text>
+  <text class="dg-sub" x="16" y="214">It needs only a few of the records.</text>
+  <path class="dg-edge" d="M168,296 H318" marker-end="url(#arrow)"/>
+  <circle class="dg-badge" cx="188" cy="262" r="10"/>
+  <text class="dg-badge-text" x="188" y="266" text-anchor="middle">1</text>
+  <text class="dg-name" x="204" y="267">2,000 records</text>
+  <text class="dg-sub" x="204" y="286">144 KiB of JSON</text>
+  <path class="dg-edge is-context" d="M392,264 V156 Q392,148 400,148 H542" marker-end="url(#arrow-context)"/>
+  <circle class="dg-badge" cx="420" cy="132" r="10"/>
+  <text class="dg-badge-text" x="420" y="136" text-anchor="middle">2</text>
+  <text class="dg-msg" x="436" y="136">a preview</text>
+  <path class="dg-edge is-accent" d="M392,328 V464 Q392,472 400,472 H558" marker-end="url(#arrow-accent)"/>
+  <circle class="dg-badge" cx="420" cy="456" r="10"/>
+  <text class="dg-badge-text" x="420" y="460" text-anchor="middle">2</text>
+  <text class="dg-msg" x="436" y="460">the full result</text>
+  <path class="dg-edge is-dashed" d="M640,256 V350" marker-end="url(#arrow)"/>
+  <text class="dg-msg" x="648" y="320">names the file</text>
+  <path class="dg-edge is-accent" d="M956,352 V258" marker-end="url(#arrow-accent)"/>
+  <circle class="dg-badge" cx="788" cy="296" r="10"/>
+  <text class="dg-badge-text" x="788" y="300" text-anchor="middle">3</text>
+  <text class="dg-msg" x="804" y="300">Next step: one filter</text>
+  <text class="dg-code" x="940" y="322" text-anchor="end">jq '.items[] | select(…)'</text>
+  <rect class="dg-node is-input" x="16" y="260" width="152" height="72" rx="6"/>
+  <text class="dg-name" x="92" y="293" text-anchor="middle">Issue tracker</text>
+  <text class="dg-sub" x="92" y="311" text-anchor="middle">an MCP server</text>
+  <rect class="dg-node is-hub" x="320" y="264" width="144" height="64" rx="6"/>
+  <text class="dg-name is-hub-text" x="392" y="301" text-anchor="middle">Stash daemon</text>
+  <rect class="dg-node is-context-box" x="544" y="16" width="488" height="240" rx="8"/>
+  <text class="dg-name is-context-text" x="560" y="40">Context window: what the model sees</text>
+  <rect class="dg-node is-context" x="560" y="56" width="312" height="184" rx="6"/>
+  <text class="dg-name" x="576" y="80">The preview: a compact table</text>
+  <text class="dg-code" x="576" y="104">items[2000]{number,title,state}</text>
+  <rect class="dg-bar" x="576" y="116" width="240" height="6" rx="3"/>
+  <rect class="dg-bar" x="576" y="128" width="200" height="6" rx="3"/>
+  <rect class="dg-bar" x="576" y="140" width="256" height="6" rx="3"/>
+  <text class="dg-code" x="576" y="172">… and 1840 more records of items</text>
+  <rect class="dg-track" x="576" y="188" width="288" height="10" rx="5"/>
+  <rect class="dg-bar is-ink" x="576" y="188" width="24" height="10" rx="5"/>
+  <text class="dg-sub" x="576" y="224">8% of this one result, in this example</text>
+  <rect class="dg-node is-focal" x="892" y="136" width="128" height="104" rx="6"/>
+  <text class="dg-name is-focal-text" x="904" y="160">Only the rows</text>
+  <text class="dg-name is-focal-text" x="904" y="178">it needs</text>
+  <rect class="dg-bar is-accent" x="904" y="200" width="96" height="6" rx="3"/>
+  <rect class="dg-bar is-accent" x="904" y="212" width="72" height="6" rx="3"/>
+  <rect class="dg-node is-focal" x="544" y="352" width="488" height="216" rx="8"/>
+  <text class="dg-name is-focal-text" x="560" y="376">The mount</text>
+  <rect class="dg-node" x="560" y="392" width="456" height="160" rx="6"/>
+  <text class="dg-name" x="576" y="420">The full result: all 2,000 records, 144 KiB</text>
+  <text class="dg-code" x="576" y="446">mcp/issues/_tools_results/search_issues/</text>
+  <text class="dg-code" x="576" y="464">…/content/1.json</text>
+  <rect class="dg-track" x="576" y="488" width="288" height="10" rx="5"/>
+  <rect class="dg-bar is-accent" x="576" y="488" width="288" height="10" rx="5"/>
+  <text class="dg-sub" x="576" y="528">100%: the whole result, on disk</text>
+  <rect class="dg-zone" x="16" y="488" width="360" height="80" rx="8"/>
+  <text class="dg-name" x="32" y="518">The rule</text>
+  <text class="dg-sub" x="32" y="538">A result of up to 20,000 characters shows whole.</text>
+  <text class="dg-sub" x="32" y="556">A longer result, like this one, shows a preview.</text>
+  <rect class="dg-node is-context" x="16" y="588" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="40" y="601">In the context window: sent to the model</text>
+  <rect class="dg-node is-focal" x="340" y="588" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="364" y="601">On disk, in the mount</text>
+  <rect class="dg-node is-input" x="540" y="588" width="16" height="16" rx="4"/>
+  <text class="dg-sub" x="564" y="601">Source</text>
+</svg>

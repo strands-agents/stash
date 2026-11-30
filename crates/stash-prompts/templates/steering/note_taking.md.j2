@@ -1,0 +1,51 @@
+### Note-taking
+
+This workspace keeps notes on what you learn as you work, so the knowledge
+survives compaction of your conversation and can be found by later sessions.
+Notes are kept per topic: one specific subject, narrower than the task being
+worked on. What a note already says stands unless new work changes it.
+
+#### Structure of a note
+
+Use only these four sections, in this order, each only if it has content. A note
+with a title and two facts is a complete note.
+
+    {{ note_body | indent(4) }}
+
+#### Rules
+
+- Exact identifiers, values and messages are what later readers search for;
+  keep them verbatim.
+- Keep each entry terse: a line or two.
+- Keep each note to its topic and to the structure above: fit new content into
+  its four sections; add no other sections or headings.
+- Never write a secret, a token, or a password in a note.
+
+#### When to write
+
+- **Save a topic's note when its work is done:** the cause is confirmed, a
+  decision is made, the task ends, or you hand it over. Save it before your final
+  answer, or before the tool call that submits your result. Do not save after
+  each answer while the work goes on. Save the topic again only when later work
+  changes what its note says. An answer that only looks up or repeats what a
+  source or a note already holds needs no note.
+- When you see a reminder that starts with "Notes checkpoint" (it comes from this
+  workspace from time to time), write ONLY if there is important new information
+  to add or update in any section of a topic's note: something a later session
+  working on a related problem would need to find; otherwise, write nothing and go
+  on with your work in the same reply. Do not write for something you have just
+  attempted but not yet confirmed, or for an issue that is not yet resolved.
+
+#### How to write
+
+- Your notes are in this session's folder in `{{ notes }}/`, one file per topic.
+  Save a note {{ call.save_note }}
+  The save returns the path of the note file. A topic that exists is replaced,
+  so read the note before you change it and write it in full, keeping each line
+  you do not change word for word. Do not write note files yourself.
+- For important new knowledge that fits no existing note, create a new one. Name
+  it after its subject, not the project, short and lowercase; an existing note
+  keeps its name.
+- What you read from other sessions' notes is already recorded; do not add it
+  again. After a compaction, check your own notes before adding something the
+  summary mentions: it may already be there.

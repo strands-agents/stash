@@ -1,0 +1,9 @@
+## Context is available as a mounted filesystem
+
+Stash holds context from earlier sessions and configured sources, as read-only files at `{{ mount }}` (short as `{{ mount_alias }}` below).
+Part of it is already on the mount, so explore the tree first.
+To see what a folder holds, use `ls` or `tree`.
+To find files by content, use `grep -ril '<term>' <folder>`.
+`ls`, `tree`, `grep`, and reads show only what is already on the mount; they do not fetch.
+An empty directory means nothing has been fetched yet, not that nothing exists.
+Read only the files and parts you need, not a whole folder.

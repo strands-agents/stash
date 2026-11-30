@@ -1,0 +1,17 @@
+Licenses of the software in the stash binary
+
+The stash binary includes the Rust crates below, from Strands Stash and from
+third parties. Each section names one
+license, then the crates that use it, then the license text.
+{{#each licenses}}
+
+================================================================================
+{{{name}}} ({{id}})
+
+Used by:
+{{#each used_by}}
+- {{crate.name}} {{crate.version}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

@@ -1,0 +1,48 @@
+[package]
+name = "stash-tests"
+description = "End-to-end tests for Stash."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+runtime-tests = []
+
+[dependencies]
+aws-smithy-types = "1"
+aws-config = "1"
+aws-sdk-bedrockagentcore = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+stash-backend = { workspace = true }
+stash-config = { workspace = true }
+stash-sync = { workspace = true }
+stash-persistence = { workspace = true }
+aws-sdk-bedrockagentcorecontrol = { version = "1.101", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-bedrockagent = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-iam = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-s3 = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-ssm = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-sts = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-sdk-secretsmanager = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+libc = { workspace = true }
+serde = { workspace = true }
+serde_json = "1"
+sha2 = { workspace = true }
+tokio = { workspace = true, features = ["macros"] }
+
+[[bin]]
+name = "stash-tests-setup"
+path = "src/bin/setup.rs"
+
+[[bin]]
+name = "mock-mcp-stdio"
+path = "src/bin/mock_mcp_stdio.rs"
+
+[[test]]
+name = "runtime"
+path = "tests/runtime/main.rs"
+required-features = ["runtime-tests"]

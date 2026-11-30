@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc ad47f5e7debcf11a9cb883e3d3184e02ee0a65b6fb3bc974e5573f1b72cce352 # shrinks to parts = ["", "", "", "", ""], markers = ["<!-- BEGIN strands-stash -->"], block = "<!-- BEGIN strands-stash -->\n\n<!-- END strands-stash -->"
+cc 6132559699a718e3c57ddfb77d1623b4eb5c4d339322869785e38df449f13bd6 # shrinks to before = "", after = "a\n\n\n", block = "<!-- BEGIN strands-stash -->\n\n<!-- END strands-stash -->"

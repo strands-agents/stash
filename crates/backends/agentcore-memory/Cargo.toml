@@ -1,0 +1,31 @@
+[package]
+name = "stash-backend-agentcore-memory"
+description = "AWS Bedrock AgentCore Memory as a source. Owns its own Memory SDK."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+stash-backend = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+schemars = { workspace = true }
+serde_json = "1"
+time = { workspace = true, features = ["formatting", "parsing"] }
+tracing = { workspace = true }
+
+aws-config = "1"
+aws-sdk-bedrockagentcore = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-smithy-http-client = { version = "1", features = ["rustls-aws-lc"] }
+aws-smithy-runtime-api = "1"
+aws-smithy-types = "1"
+
+[dev-dependencies]
+toml = { workspace = true }
+aws-credential-types = "1"
+stash-backend = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

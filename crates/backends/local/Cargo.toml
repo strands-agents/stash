@@ -1,0 +1,22 @@
+[package]
+name = "stash-backend-local"
+description = "The local store of each mount: its notes, one file each, and their checks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+stash-prompts = { workspace = true }
+tracing = { workspace = true }
+stash-backend = { workspace = true }
+stash-persistence = { workspace = true }
+serde = { workspace = true }
+getrandom = "0.3"
+sha2 = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+
+[lints]
+workspace = true

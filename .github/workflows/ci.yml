@@ -1,0 +1,96 @@
+name: CI
+
+# Lint, the build, and the unit tests. They run the code of the pull request
+# with no AWS credentials, so a pull request from a fork runs them too. The
+# end-to-end tests are in `e2e.yml`.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  # `release.yml` runs the same checks before it builds a release.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check. Empty means the commit of the event.
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run of its earlier commit, which
+# nobody reads. Each other run has a group of its own, because GitHub cancels a
+# pending run when a newer run of its group arrives.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  RUST_BACKTRACE: 1
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  # The workspace crates keep only line tables, which a backtrace needs for the
+  # file and line of each frame, so their builds and the cache are smaller.
+  # The test profile inherits it.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  # Lint, the build, and the unit tests, with no AWS credentials. Each pull
+  # request runs them at once, the drafts too.
+  checks:
+    name: Lint, build, and unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          rustflags: ""
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-machete and cargo-deny
+        run: |
+          cargo install --locked cargo-machete --version 0.10.1
+          cargo install --locked cargo-deny --version 0.21.0
+
+      - name: Check the shell scripts
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck -s sh scripts/install.sh
+          shellcheck .github/actions/scan-release/scan.sh .github/actions/tag-release/tag.sh \
+            .github/scripts/test-release-actions.sh
+
+      # The checks of the release workflows: the version scan and the tag step.
+      - name: Test the release actions
+        if: runner.os == 'Linux'
+        run: .github/scripts/test-release-actions.sh
+
+      - name: Build the stash binary
+        run: make build
+
+      # The tests of the AgentCore Runtime samples import boto3, which the
+      # Python of the macOS runner does not have.
+      - name: Install boto3 for the sample tests
+        if: runner.os == 'macOS'
+        run: python3 -m pip install --break-system-packages boto3==1.43.95
+
+      - name: Run the unit tests
+        run: make test-unit
+
+      # `split-debuginfo` in the root `Cargo.toml` keeps these out of `target/`.
+      - name: Check that the dev build keeps no object files
+        if: runner.os == 'macOS'
+        run: test -z "$(find target/debug/deps -name '*.rcgu.o' -print -quit)"

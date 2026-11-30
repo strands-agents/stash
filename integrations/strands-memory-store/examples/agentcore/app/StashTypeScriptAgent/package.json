@@ -1,0 +1,34 @@
+{
+  "name": "stash-agentcore-typescript-example",
+  "version": "0.1.0",
+  "description": "AgentCore Runtime example using the Stash Strands memory store",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "preinstall": "npm --prefix ../../../../typescript install && npm --prefix ../../../../typescript run build",
+    "prebuild": "npm --prefix ../../../../typescript run build",
+    "build": "tsc",
+    "start": "node dist/main.js",
+    "dev": "tsx watch main.ts",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@strands-agents/stash-memory-manager": "file:../../../../typescript",
+    "@strands-agents/sdk": "^1.17.0",
+    "bedrock-agentcore": "^0.4.1",
+    "tsx": "^4.20.6",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "bedrock-agentcore": {
+      "@strands-agents/sdk": "$@strands-agents/sdk"
+    }
+  }
+}

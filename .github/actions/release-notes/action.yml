@@ -1,0 +1,62 @@
+name: Draft the release notes
+description: >-
+  Write `release-notes.md` in the workspace from the commit subjects since the
+  previous tag, grouped by Conventional Commit type, and show it with the
+  release proposal in the step summary. The job must check out the release
+  commit with all history and tags first.
+
+inputs:
+  prev-tag:
+    description: The previous tag of the package.
+    required: true
+  release-sha:
+    description: The commit to release.
+    required: true
+  new-tag:
+    description: The tag that the release creates.
+    required: true
+  package:
+    description: The name of each package, for the summary.
+    required: true
+  path:
+    description: Only commits that change this path. Empty means each commit.
+    required: false
+    default: ""
+  dry-run:
+    description: The `dry_run` input of the run, for the summary.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        PREV_TAG: ${{ inputs.prev-tag }}
+        RELEASE_SHA: ${{ inputs.release-sha }}
+        NEW_TAG: ${{ inputs.new-tag }}
+        PACKAGE: ${{ inputs.package }}
+        NOTES_PATH: ${{ inputs.path }}
+        DRY_RUN: ${{ inputs.dry-run }}
+      run: |
+        set -euo pipefail
+        paths=()
+        if [ -n "$NOTES_PATH" ]; then paths=(-- "$NOTES_PATH"); fi
+        git log --no-merges --pretty=format:'%h%x09%s' "$PREV_TAG..$RELEASE_SHA" ${paths[@]+"${paths[@]}"} \
+          | python3 .github/scripts/group-release-notes.py > release-notes.md
+        {
+          echo "## Release proposal"
+          echo ""
+          echo "| | |"
+          echo "|---|---|"
+          echo "| Package | $PACKAGE |"
+          echo "| Proposed tag | \`$NEW_TAG\` |"
+          echo "| Pinned commit | \`$RELEASE_SHA\` |"
+          echo "| Dry run | \`$DRY_RUN\` |"
+          echo ""
+          echo "> Reviewers: the artifacts of this run are the files that the release uploads. Download and install them before you approve."
+          echo ""
+          echo "### Drafted notes"
+          echo ""
+          cat release-notes.md
+        } >> "$GITHUB_STEP_SUMMARY"

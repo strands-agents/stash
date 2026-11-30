@@ -1,0 +1,56 @@
+{#- The words for an agent that calls Stash with its CLI. `mcp.md.j2` sets the same names. -#}
+{#- `schema_example`: the schema file of the first tool that the block of the sources names. The block names a tool only for an MCP server, and a mount with none keeps its words. -#}
+{%- set sources_title = "The sources and their tools" if schema_example else "First step: read the page of the source you need" %}
+{%- macro tools_of(source) %}Its tools: {% endmacro %}
+{%- macro list_more(source) %} (`stash tool list {{ name }} --source {{ source.name }}`){% endmacro %}
+{%- set after_sources -%}
+{%- if schema_example %}
+Call a tool with `stash tool call {{ name }} <source>/<tool>`.
+Each tool's arguments are in its schema, `{{ mount_alias }}/mcp/<source>/_tools/<tool>.json`. For example:
+
+```bash
+cat {{ schema_example }}
+```
+
+For more about a source, read its page:
+{% endif -%}
+{%- endset %}
+{%- set get_more = "`stash search` and `stash tool call`" %}
+{%- set how_to_search -%}
+```bash
+# --path is required: it selects the source, by its path in the list above followed by *. Repeat it for more sources.
+stash search {{ name }} "your query" --path '/<source-path>/*'
+```
+
+**Run `stash search` as a plain command: no `| head`, `| tail`, `2>/dev/null`, or `|| echo`.**
+{%- endset %}
+{%- set tools -%}
+### stash tool call
+
+Calls one tool of a source, writes the result into the mount, and prints it.
+**Prefer it to calling the same MCP server directly.**
+Call the server directly only if the tool needs your input during the call, or if Stash itself fails (an error from Stash, not from the tool).
+
+```bash
+stash tool list {{ name }}
+stash tool call {{ name }} <source>/<tool> --input '{"key": "value"}'
+```
+
+{%- if not schema_example %}
+
+`_sources/` lists each tool with its required arguments.
+When a tool also takes optional arguments (`+N optional`), read its schema, `_tools/<tool>.json`, before its first call, so that each argument has the right name.
+{%- endif %}
+{%- endset %}
+{%- set search_notes -%}
+```bash
+stash search {{ name }} "<your query>" --path '{{ notes_search_path }}*'
+```
+{%- endset %}
+{%- set save_note -%}
+with this command, the whole note on standard input:
+
+      stash note save {{ name }} --topic <topic> <<'EOF'
+      <the note>
+      EOF
+{% endset %}

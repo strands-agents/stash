@@ -1,0 +1,47 @@
+name: Runtime test cleanup
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+# The cleanup job asks for `id-token: write` itself.
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-test-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete stale Runtime test resources
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: runtime-tests
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          rustflags: ""
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ secrets.STASH_TEST_RUNTIME_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Delete owned Runtime and Memory resources older than 24 hours
+        env:
+          STASH_TEST_RUNTIME_ACCOUNT_ID: ${{ secrets.STASH_TEST_RUNTIME_ACCOUNT_ID }}
+          STASH_TEST_RUNTIME_CONFIG_PARAMETER: /stash/test-infra/runtime/us-east-1/config
+        run: cargo run --locked -q -p stash-tests --bin stash-tests-setup -- cleanup-stale-runtime-resources

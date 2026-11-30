@@ -1,0 +1,8 @@
+{# The whole answer, and where to find what it rests on. #}
+{% if answer %}
+{{ answer | trim }}
+
+The file holds the retrieved context and the citations of this answer. If the answer leaves out a figure, read the file before you search again.
+{%- else %}
+The service gave no answer. The file holds the context that it found.
+{%- endif %}

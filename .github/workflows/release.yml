@@ -1,0 +1,701 @@
+name: Release
+
+# A manual run on `main` releases a version of `stash`: the binaries, the npm
+# packages, and the Python wheels. It has the shape of the release workflows of
+# the other Strands repositories (`strands-agents/shell` and
+# `strands-agents/harness-sdk`):
+#
+#   scan → CI and end-to-end → build → draft notes → approve → tag and release
+#   → publish → verify
+#
+# It has no `push: tags` trigger, so a pushed tag cannot reach the upload
+# without the version checks, the tests, and the approval. `dry_run`, on by
+# default, stops after the notes: the run builds and checks each artifact, and
+# tags and uploads nothing. `docs/design/releasing.md` says how to run it.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to release, such as 0.2.0, with no v
+        required: true
+        type: string
+      sha:
+        description: The commit to release, on main. Empty means the head of main
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: Build and check only, with no approval, tag, release, or upload
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+# One release at a time. A second run waits, so two runs never tag or upload at
+# once.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  # Checks the version and pins the commit before the 45-minute suite. Each
+  # later job checks out `release_sha`, so the release is the commit that the
+  # tests ran on, and not the head of a moving `main`.
+  scan-commits:
+    name: Check the version and pin the commit
+    runs-on: ubuntu-latest
+    outputs:
+      release_sha: ${{ steps.scan.outputs.release_sha }}
+      prev_tag: ${{ steps.scan.outputs.prev_tag }}
+      new_tag: ${{ steps.scan.outputs.new_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - id: scan
+        uses: ./.github/actions/scan-release
+        with:
+          version: ${{ inputs.version }}
+          sha: ${{ inputs.sha }}
+          tag-prefix: v
+
+  ci:
+    name: CI
+    needs: scan-commits
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+  e2e:
+    name: End-to-end tests
+    needs: scan-commits
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+    uses: ./.github/workflows/e2e.yml
+    # A called workflow gets no secrets unless the caller passes them, and the
+    # end-to-end jobs read their AWS roles from secrets.
+    secrets: inherit
+    with:
+      run_runtime: true
+      ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+  build:
+    name: Build (${{ matrix.target }})
+    needs: [scan-commits, ci, e2e]
+    # The Linux binaries link against glibc 2.17 symbols, so they run on Amazon
+    # Linux 2 (glibc 2.26) and not only on the newer glibc of the runner.
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # No version in the name, so `releases/latest/download/<asset>` is a
+      # stable download URL.
+      ASSET: stash-${{ matrix.target }}
+      BIN: target/${{ matrix.target }}/release/stash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          rustflags: ""
+          target: ${{ matrix.target }}
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/stamp-version
+        with:
+          version: ${{ inputs.version }}
+          cargo: true
+
+      - name: Install cargo-zigbuild
+        if: runner.os == 'Linux'
+        run: |
+          pip3 install --user --break-system-packages --require-hashes -r .github/requirements/ziglang.txt
+          cargo install --locked cargo-zigbuild --version 0.24.1
+
+      - name: Build the release binary (Linux)
+        if: runner.os == 'Linux'
+        run: cargo zigbuild --release --locked -p stash-cli --target ${{ matrix.target }}.2.17
+
+      - name: Build the release binary (macOS)
+        if: runner.os == 'macOS'
+        run: cargo build --release --locked -p stash-cli --target ${{ matrix.target }}
+
+      # The licenses of the crates that this target's binary includes. `cargo
+      # about` fails on a license that `about.toml` does not accept.
+      - name: Write the third-party licenses
+        run: |
+          cargo install --locked cargo-about --version 0.9.3 --features cli
+          cargo about generate --locked -m crates/stash-cli/Cargo.toml \
+            --target ${{ matrix.target }} about.hbs -o THIRD_PARTY_LICENSES
+
+      # A runner that is not the platform in the name would build a binary that
+      # does not start there, and this step would fail.
+      - name: Check that the binary runs and reports the version
+        run: |
+          actual=$("$BIN" --version)
+          expected="stash $VERSION"
+          [ "$actual" = "$expected" ] || { echo "::error::got '$actual', expected '$expected'"; exit 1; }
+
+      - name: Check that the Linux binary needs glibc 2.17 at most
+        if: runner.os == 'Linux'
+        run: |
+          set -o pipefail
+          newest=$(objdump -T "$BIN" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -uV | tail -n 1)
+          if [ -z "$newest" ] || [ "$(printf '%s\n' "$newest" GLIBC_2.17 | sort -V | tail -n 1)" != GLIBC_2.17 ]; then
+            echo "::error::the binary needs ${newest:-no glibc version}, more than GLIBC_2.17"; exit 1
+          fi
+
+      # The docs keep their repository paths, so their relative links to each
+      # other and to the example configs still resolve in the archive.
+      - name: Package the binary, the legal files, the user docs, and the example configs
+        run: |
+          mkdir -p "dist/$ASSET/docs" "dist/$ASSET/examples"
+          cp "$BIN" LICENSE NOTICE THIRD_PARTY_LICENSES README.md "dist/$ASSET/"
+          cp -R docs/user "dist/$ASSET/docs/"
+          cp -R examples/configs "dist/$ASSET/examples/"
+          tar -C dist -czf "dist/$ASSET.tar.gz" "$ASSET"
+          (cd dist && shasum -a 256 "$ASSET.tar.gz" > "$ASSET.tar.gz.sha256")
+
+      # The script runs against this archive, served locally.
+      - name: Check that the install script installs this archive
+        run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory dist &
+          server=$!
+          sleep 1
+          sed 's#^release_url=.*#release_url=http://127.0.0.1:8765#' scripts/install.sh > "$RUNNER_TEMP/install.sh"
+          HOME="$RUNNER_TEMP/home" sh "$RUNNER_TEMP/install.sh"
+          kill "$server"
+          actual=$("$RUNNER_TEMP/home/.local/bin/stash" --version)
+          expected="stash $VERSION"
+          [ "$actual" = "$expected" ] || { echo "::error::got '$actual', expected '$expected'"; exit 1; }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.ASSET }}
+          path: dist/${{ env.ASSET }}.tar.gz*
+          if-no-files-found: error
+
+  # Packs the npm packages from the archives of `build`, so npm ships the same
+  # binaries as the release. `@strands-agents/stash` lists one package for each
+  # platform, and npm installs only the package of the machine. This job does
+  # not publish.
+  npm-pack:
+    name: Pack the npm packages
+    needs: [scan-commits, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stash-*
+          path: archives
+          merge-multiple: true
+
+      - name: Check the checksum of each archive
+        working-directory: archives
+        run: sha256sum -c ./*.sha256
+
+      - name: Generate the platform packages, and stamp the version
+        run: node scripts/generate-npm-packages.mjs "$STASH_VERSION" archives
+
+      - name: Pack the main package and each platform package
+        run: |
+          mkdir dist-npm
+          npm pack --pack-destination dist-npm
+          for dir in npm/*/; do
+            (cd "$dir" && npm pack --pack-destination "$GITHUB_WORKSPACE/dist-npm")
+          done
+
+      # The script fails on a missing archive. This step checks its output: one
+      # tarball for each package, each at the release version, and an
+      # executable binary and the legal files in each platform package.
+      - name: Check each tarball
+        run: |
+          set -euo pipefail
+          main="dist-npm/strands-agents-stash-$STASH_VERSION.tgz"
+          [ -f "$main" ] || { echo "::error::no $main"; exit 1; }
+          deps=$(tar -xOzf "$main" package/package.json | jq -r '.optionalDependencies | to_entries[] | "\(.key)=\(.value)"')
+          count=$(ls dist-npm/*.tgz | wc -l)
+          expected=$(( $(echo "$deps" | wc -l) + 1 ))
+          [ "$count" = "$expected" ] || { echo "::error::$count tarballs, expected $expected"; exit 1; }
+          for dep in $deps; do
+            name=${dep%=*}; version=${dep#*=}
+            [ "$version" = "$STASH_VERSION" ] || { echo "::error::$name is at $version in optionalDependencies, expected $STASH_VERSION"; exit 1; }
+            tgz="dist-npm/$(echo "${name#@}" | tr / -)-$STASH_VERSION.tgz"
+            [ -f "$tgz" ] || { echo "::error::no $tgz"; exit 1; }
+            tar -tvzf "$tgz" package/bin/stash | grep -q '^-rwxr-xr-x' \
+              || { echo "::error::$tgz: package/bin/stash is not mode 755"; exit 1; }
+            tar -tzf "$tgz" package/NOTICE package/THIRD_PARTY_LICENSES > /dev/null \
+              || { echo "::error::$tgz: no NOTICE or THIRD_PARTY_LICENSES"; exit 1; }
+          done
+          for tgz in dist-npm/*.tgz; do
+            actual=$(tar -xOzf "$tgz" package/package.json | jq -r .version)
+            [ "$actual" = "$STASH_VERSION" ] || { echo "::error::$tgz is at $actual, expected $STASH_VERSION"; exit 1; }
+            echo "::group::$tgz"; tar -tvzf "$tgz"; echo "::endgroup::"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: dist-npm/*.tgz
+          if-no-files-found: error
+
+  # Installs the main package and the platform package of each runner, as a
+  # user does, and runs the binary through the `stash` launcher of npm.
+  npm-smoke:
+    name: Install the npm packages (${{ matrix.platform }})
+    needs: npm-pack
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, platform: linux-x64-gnu }
+          - { os: ubuntu-24.04-arm, platform: linux-arm64-gnu }
+          - { os: macos-latest, platform: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: dist-npm
+
+      - name: Install into a project, and run stash with npx
+        run: |
+          set -euo pipefail
+          project="$RUNNER_TEMP/project"
+          mkdir "$project" && cd "$project" && npm init -y > /dev/null
+          npm install "$GITHUB_WORKSPACE/dist-npm/strands-agents-stash-$STASH_VERSION.tgz" \
+            "$GITHUB_WORKSPACE/dist-npm/strands-agents-stash-$PLATFORM-$STASH_VERSION.tgz"
+          installed=$(ls node_modules/@strands-agents | tr '\n' ' ')
+          [ "$installed" = "stash stash-$PLATFORM " ] || { echo "::error::installed: $installed"; exit 1; }
+          actual=$(npx --no-install stash --version)
+          [ "$actual" = "stash $STASH_VERSION" ] || { echo "::error::got '$actual', expected 'stash $STASH_VERSION'"; exit 1; }
+
+      - name: Install globally, and run stash from the PATH of npm
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/global"
+          npm install -g --prefix "$prefix" "$GITHUB_WORKSPACE/dist-npm/strands-agents-stash-$STASH_VERSION.tgz" \
+            "$GITHUB_WORKSPACE/dist-npm/strands-agents-stash-$PLATFORM-$STASH_VERSION.tgz"
+          actual=$("$prefix/bin/stash" --version)
+          [ "$actual" = "stash $STASH_VERSION" ] || { echo "::error::got '$actual', expected 'stash $STASH_VERSION'"; exit 1; }
+
+  # Builds the wheels of `strands-stash` for PyPI: one wheel for each platform,
+  # with the `stash` binary and the legal files. maturin compiles the `stash-cli` crate again, with
+  # the same glibc 2.17 floor as `build`. This job does not publish.
+  python-wheels:
+    name: Python wheel (${{ matrix.target }})
+    needs: [scan-commits, ci, e2e]
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          rustflags: ""
+          target: ${{ matrix.target }}
+          # Only a push to `main` saves the cache, so a release, a manual run, or a
+          # pull request cannot poison the cache that `main` shares.
+          cache-save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - uses: ./.github/actions/stamp-version
+        with:
+          version: ${{ inputs.version }}
+          cargo: true
+
+      - name: Install maturin (and zig on Linux)
+        run: |
+          requirements=(-r .github/requirements/maturin.txt)
+          if [ "$RUNNER_OS" = Linux ]; then requirements+=(-r .github/requirements/ziglang.txt); fi
+          python -m pip install --require-hashes "${requirements[@]}"
+
+      # The same file as in the archive of `build`. `license-files` of
+      # `pyproject.toml` puts it in the wheel.
+      - name: Write the third-party licenses
+        run: |
+          cargo install --locked cargo-about --version 0.9.3 --features cli
+          cargo about generate --locked -m crates/stash-cli/Cargo.toml \
+            --target "$TARGET" about.hbs -o THIRD_PARTY_LICENSES
+
+      # On Linux, zig links against glibc 2.17, and the wheel gets the
+      # manylinux2014 tag, so it installs on Amazon Linux 2 and later.
+      - name: Build the wheel
+        run: |
+          args=(build --release --locked --strip --target "$TARGET" --out dist)
+          if [ "$RUNNER_OS" = Linux ]; then args+=(--zig --compatibility manylinux2014); fi
+          maturin "${args[@]}"
+
+      - name: Check the wheel
+        run: |
+          set -euo pipefail
+          wheels=(dist/strands_stash-"$STASH_VERSION"-py3-none-*.whl)
+          [ "${#wheels[@]}" = 1 ] && [ -f "${wheels[0]}" ] \
+            || { echo "::error::expected one strands_stash-$STASH_VERSION-py3-none-*.whl, got: $(ls dist)"; exit 1; }
+          wheel=${wheels[0]}
+          case "$TARGET" in
+            *-linux-gnu) tag=manylinux_2_17 ;;
+            *-apple-darwin) tag=macosx_ ;;
+          esac
+          case "$wheel" in *"$tag"*) ;; *) echo "::error::$wheel has no $tag tag"; exit 1 ;; esac
+          uvx twine==7.0.0 check --strict "$wheel"
+          python -m zipfile -l "$wheel"
+          python -m zipfile -e "$wheel" "$RUNNER_TEMP/wheel"
+          for file in LICENSE NOTICE THIRD_PARTY_LICENSES; do
+            [ -f "$RUNNER_TEMP/wheel/strands_stash-$STASH_VERSION.dist-info/licenses/$file" ] \
+              || { echo "::error::$wheel has no $file"; exit 1; }
+          done
+          bin="$RUNNER_TEMP/wheel/strands_stash-$STASH_VERSION.data/scripts/stash"
+          [ -f "$bin" ] || { echo "::error::$wheel has no stash binary"; exit 1; }
+          if [ "$RUNNER_OS" = Linux ]; then
+            newest=$(objdump -T "$bin" | { grep -o 'GLIBC_[0-9.]*' || true; } | sort -uV | tail -n 1)
+            if [ -z "$newest" ] || [ "$(printf '%s\n' "$newest" GLIBC_2.17 | sort -V | tail -n 1)" != GLIBC_2.17 ]; then
+              echo "::error::the binary needs ${newest:-no glibc version}, more than GLIBC_2.17"; exit 1
+            fi
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-wheel-${{ matrix.target }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  # Installs `strands-stash` from the 3 wheels on each runner, as `pip` does
+  # from PyPI: pip must pick the wheel of the machine, and put a `stash` on the
+  # PATH of the environment that runs at the release version.
+  python-smoke:
+    name: Install the Python wheel (${{ matrix.os }})
+    needs: python-wheels
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: python-wheel-*
+          path: dist
+          merge-multiple: true
+
+      - name: Install the wheel into a venv, and run stash
+        run: |
+          set -euo pipefail
+          count=$(ls dist/*.whl | wc -l)
+          # `-eq`, because `wc -l` on macOS pads the count with spaces.
+          [ "$count" -eq 3 ] || { echo "::error::$count wheels, expected 3"; exit 1; }
+          venv="$RUNNER_TEMP/venv"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --no-index --find-links dist "strands-stash==$STASH_VERSION"
+          actual=$("$venv/bin/stash" --version)
+          [ "$actual" = "stash $STASH_VERSION" ] || { echo "::error::got '$actual', expected 'stash $STASH_VERSION'"; exit 1; }
+
+  # Waits for every build and install check, so the notes, and the approval
+  # after them, come only for a release that builds and installs.
+  draft-notes:
+    name: Draft the release notes
+    needs: [scan-commits, build, npm-smoke, python-smoke]
+    if: |
+      !cancelled() &&
+      needs.scan-commits.result == 'success' &&
+      needs.build.result == 'success' &&
+      needs.npm-smoke.result == 'success' &&
+      needs.python-smoke.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/release-notes
+        with:
+          prev-tag: ${{ needs.scan-commits.outputs.prev_tag }}
+          release-sha: ${{ needs.scan-commits.outputs.release_sha }}
+          new-tag: ${{ needs.scan-commits.outputs.new_tag }}
+          package: "`stash` (the release archives), `@strands-agents/stash` (npm), and `strands-stash` (PyPI)"
+          dry-run: ${{ inputs.dry_run }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  # A reviewer of the `release-gate` environment approves the release against
+  # green checks and the artifacts of this run.
+  approve-release:
+    name: Wait for the approval
+    needs: [scan-commits, draft-notes]
+    if: inputs.dry_run != true
+    runs-on: ubuntu-latest
+    environment: release-gate
+    permissions: {}
+    steps:
+      - name: Acknowledge the approval
+        env:
+          NEW_TAG: ${{ needs.scan-commits.outputs.new_tag }}
+          RELEASE_SHA: ${{ needs.scan-commits.outputs.release_sha }}
+        run: echo "Approved to release $NEW_TAG at $RELEASE_SHA."
+
+  # Tags the pinned commit, and publishes its release with the archives. It
+  # runs before the upload, so the tag is the record of the release: when an
+  # upload fails, run that job again.
+  create-gh-release:
+    name: Tag the commit and create the release
+    needs: [scan-commits, draft-notes, approve-release]
+    if: inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      # This job pushes the tag, so it keeps the `GITHUB_TOKEN` in the git
+      # config.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.scan-commits.outputs.release_sha }}
+          persist-credentials: true
+
+      # Only the archives of `build`: the `npm-packages` and `python-wheel-*`
+      # artifacts are not release assets.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stash-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+
+      # Release assets, so `releases/latest/download/<file>` gives the script
+      # and the example configs of the same release as the binaries.
+      - name: Add the install script and the example configs
+        run: cp scripts/install.sh examples/configs/*.toml dist/
+
+      - name: Attest the archives and the install script
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/install.sh
+
+      - uses: ./.github/actions/tag-release
+        with:
+          new-tag: ${{ needs.scan-commits.outputs.new_tag }}
+          release-sha: ${{ needs.scan-commits.outputs.release_sha }}
+          notes-file: release-notes.md
+          latest: true
+          assets: dist/*
+          token: ${{ github.token }}
+
+  # Trusted publishing: npm trusts the OIDC token of this workflow in
+  # `strands-agents/stash`, so the job holds no npm token, and npm adds the
+  # provenance. npm refuses the token of another repository, so the job does
+  # not run there. The platform packages go first, so `@strands-agents/stash`
+  # never names a version that npm does not have. A package that npm has at
+  # this version, with the same contents, is skipped, so a failed job can run
+  # again. With other contents, the job fails: npm never replaces a version.
+  npm-publish:
+    name: Upload the npm packages
+    needs: [npm-pack, create-gh-release]
+    if: inputs.dry_run != true && github.repository == 'strands-agents/stash'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          registry-url: https://registry.npmjs.org
+
+      # Trusted publishing needs npm 11.5.1 or later. This job can publish, so
+      # the npm version is exact, as each action is.
+      - name: Install the pinned npm
+        run: npm install -g npm@11.19.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: dist-npm
+
+      - name: Upload each platform package, and then the main package
+        run: |
+          set -euo pipefail
+          main="dist-npm/strands-agents-stash-$STASH_VERSION.tgz"
+          platforms=$(tar -xOzf "$main" package/package.json | jq -r '.optionalDependencies | keys[]')
+          for name in $platforms @strands-agents/stash; do
+            tgz="dist-npm/$(echo "${name#@}" | tr / -)-$STASH_VERSION.tgz"
+            published=$(npm view "$name@$STASH_VERSION" dist.integrity 2> /dev/null || true)
+            if [ -n "$published" ]; then
+              built="sha512-$(openssl dgst -sha512 -binary "$tgz" | base64 -w0)"
+              [ "$published" = "$built" ] \
+                || { echo "::error::npm has $name@$STASH_VERSION with other contents than $tgz"; exit 1; }
+              echo "$name@$STASH_VERSION is on npm already"
+              continue
+            fi
+            npm publish --tag latest "./$tgz"
+          done
+
+  # The registry can take minutes to show a new version. A query that adds a
+  # changing parameter does not get a cached "not found" answer.
+  verify-published:
+    name: Check the version on npm
+    needs: npm-publish
+    if: inputs.dry_run != true && github.repository == 'strands-agents/stash'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-packages
+          path: dist-npm
+
+      - name: Wait for each package on npm
+        run: |
+          set -euo pipefail
+          main="dist-npm/strands-agents-stash-$STASH_VERSION.tgz"
+          platforms=$(tar -xOzf "$main" package/package.json | jq -r '.optionalDependencies | keys[]')
+          for name in $platforms @strands-agents/stash; do
+            for attempt in $(seq 1 30); do
+              if curl -sf "https://registry.npmjs.org/$name/$STASH_VERSION?t=$(date +%s)" > /dev/null; then
+                echo "$name $STASH_VERSION is on npm."
+                continue 2
+              fi
+              echo "attempt $attempt/30: $name $STASH_VERSION is not on npm yet"
+              sleep 10
+            done
+            echo "::error::$name $STASH_VERSION is not on npm after 5 minutes"
+            exit 1
+          done
+
+  # Trusted publishing: PyPI trusts the OIDC token of this workflow in
+  # `strands-agents/stash`, so the job holds no PyPI token. PyPI refuses the
+  # token of another repository, so the job does not run there. PyPI takes a
+  # wheel again when its contents are the same, so a failed job can run again.
+  # PyPI adds a missing wheel to a release for 14 days only.
+  pypi-publish:
+    name: Upload the Python wheels
+    needs: [python-wheels, create-gh-release]
+    if: inputs.dry_run != true && github.repository == 'strands-agents/stash'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: python-wheel-*
+          path: dist
+          merge-multiple: true
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # PyPI can take minutes to show a new version. A query that adds a changing
+  # parameter does not get a cached "not found" answer.
+  verify-pypi:
+    name: Check the version on PyPI
+    needs: pypi-publish
+    if: inputs.dry_run != true && github.repository == 'strands-agents/stash'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    env:
+      STASH_VERSION: ${{ inputs.version }}
+    steps:
+      - name: Wait for the version on PyPI
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if curl -sf "https://pypi.org/pypi/strands-stash/$STASH_VERSION/json?t=$(date +%s)" > /dev/null; then
+              echo "strands-stash $STASH_VERSION is on PyPI."
+              exit 0
+            fi
+            echo "attempt $attempt/30: strands-stash $STASH_VERSION is not on PyPI yet"
+            sleep 10
+          done
+          echo "::error::strands-stash $STASH_VERSION is not on PyPI after 5 minutes"
+          exit 1

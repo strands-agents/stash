@@ -1,0 +1,51 @@
+[package]
+name = "stash-backend"
+description = "What a source implements, the clients that reach a service, and how a record is named as a file."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+stash-path = { workspace = true }
+async-trait = { workspace = true }
+base64 = "0.22"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, optional = true }
+thiserror = { workspace = true }
+fastrand = "2"
+minijinja = { version = "3", default-features = false, features = ["builtins", "multi_template", "serde"] }
+serde = { workspace = true }
+schemars = { workspace = true }
+serde_json = "1"
+serde-saphyr = { workspace = true, features = ["serialize"] }
+rust-stemmers = "1.2"
+stop-words = { version = "0.10", default-features = false, features = ["nltk"] }
+sha2 = { workspace = true }
+time = { workspace = true, features = ["formatting", "parsing"] }
+tokio = { workspace = true, features = ["io-util", "macros", "process", "rt", "sync", "time"] }
+tokio-util = { workspace = true, features = ["rt"] }
+unicode-normalization = "0.1"
+url = "2"
+
+rustix = { workspace = true, features = ["process"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+
+aws-config = "1"
+aws-credential-types = "1"
+aws-sigv4 = { version = "1", features = ["sign-http"] }
+aws-smithy-runtime-api = "1"
+# `sanitize_error_code`, the SDK's trim of an exception name in an error text.
+aws-smithy-schema = "1"
+
+[dev-dependencies]
+proptest = { workspace = true }
+tracing-subscriber = { workspace = true }
+toml = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread", "time", "test-util", "net", "io-util"] }
+
+[features]
+testing = ["tokio/net", "tokio/rt", "tokio/io-util", "dep:tracing-subscriber"]
+
+[lints]
+workspace = true

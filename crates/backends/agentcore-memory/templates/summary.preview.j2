@@ -1,0 +1,18 @@
+{# One line for each topic: its name, then the first sentence of its text. #}
+{% filter trim %}
+{% set lines %}
+{% if text | trim is startingwith('<topic name="') %}
+    {% for part in (text | split('<topic name="'))[1:] %}
+        {% set tag = part | split('">', 1) %}
+        {% if tag | length == 2 %}
+{{ tag[0] | replace("&lt;", "<") | replace("&gt;", ">") | replace("&quot;", '"') | replace("&#39;", "'") | replace("&amp;", "&") }}: {{ (tag[1] | split("</topic>", 1))[0] | replace("&lt;", "<") | replace("&gt;", ">") | replace("&quot;", '"') | replace("&#39;", "'") | replace("&amp;", "&") | first_sentence(200) }}
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{% endset %}
+{% if lines | trim %}
+{{ lines | trim }}
+{% else %}
+{% with fetched_at = none, metadata = none %}{% include "body" %}{% endwith %}
+{% endif %}
+{% endfilter %}
