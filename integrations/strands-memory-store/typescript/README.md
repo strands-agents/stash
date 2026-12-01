@@ -1,5 +1,7 @@
 # Stash Strands memory manager for TypeScript
 
+Part of [Strands Stash](https://github.com/strands-agents/stash), which gives an agent its memory, knowledge bases, and MCP tools as files.
+
 `StrandsStash` gives a Strands agent a Stash mount. It extends `MemoryManager`,
 builds the Stash memory store, puts the session context of the mount in the
 system prompt, and turns off the search on each turn. `initAgent` runs from

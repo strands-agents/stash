@@ -1,5 +1,7 @@
 # strands-stash-plugin
 
+Part of [Strands Stash](https://github.com/strands-agents/stash), which gives an agent its memory, knowledge bases, and MCP tools as files.
+
 Write a Stash source plugin in Python. The SDK speaks the
 [plugin protocol](https://github.com/strands-agents/stash/blob/main/docs/user/plugins.md)
 for you: you write one function for each thing that your store can do.
