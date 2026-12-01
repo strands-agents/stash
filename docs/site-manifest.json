@@ -308,7 +308,7 @@
       "source": "docs/user/integrations/box.md",
       "slug": "integrations/box",
       "title": "Run an agent in a box",
-      "description": "Give an agent in a Strands Box sandbox a Stash mount: attach the project, run it with the @box/stash pack, and limit it to one mount with a policy.",
+      "description": "Give an agent in a Strands Box sandbox a Stash mount: attach the project, create a profile with the stash pack, and limit it to one mount with a policy.",
       "nav": {
         "group": "Integrations",
         "order": 7

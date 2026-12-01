@@ -24,14 +24,15 @@ The agent:
 - `runtime_stash.py` prepares the Runtime session. It creates and binds the `research` mount,
   waits for it to become ready, and returns the resolved configuration and mount point.
 - `stash.template.toml` declares the Memory source and its hydration and write-back behavior.
-- `box/profile.toml` names the `@box/stash` tool and the `strands-agent` pack. The project is
+- `box/profile.toml` names the `stash` and `strands-agent` packs. The project is
   the mount, which the agent and its tools read and do not change.
 - `box/policy.dw` lets the box's shell run commands, and keeps `stash` to `search` and `hook` on
   the `research` mount.
 - `box/packs/strands-agent/` runs `agent.py`, the Bedrock-backed Strands `Agent` with a shell
   tool and `StrandsStash`. Its Bedrock route signs each request with the Runtime role, outside
   the box.
-- `box/packs/stash/` is `@box/stash`. The Dockerfile adds it to Box's packs.
+- `box/packs/stash/` lets the box run the `stash` CLI. The Dockerfile adds it to the agent's
+  own packs.
 - `invoke.py` sends a prompt with a stable Runtime session ID.
 - The Dockerfile and deployment scripts build, publish, deploy, and clean up the sample
   environment.
@@ -56,7 +57,7 @@ AgentCore Runtime V2
   └── managed session storage
 ```
 
-The agent holds no AWS credentials. In the box, `stash` is the `@box/stash` tool, which reaches
+The agent holds no AWS credentials. In the box, `stash` is the tool of the `stash` pack, which reaches
 the session's daemon through the data root and control root that `app.py` gives `box run`.
 
 ## Prerequisites

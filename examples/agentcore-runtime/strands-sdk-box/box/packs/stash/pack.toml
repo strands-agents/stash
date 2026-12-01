@@ -1,10 +1,7 @@
-# stash, the CLI of Stash (strands-agents/stash), as the operator's PATH finds it. Tested on macOS
-# with a workspace attach, `stash attach NAME --no-mcp`, for Claude Code 2.1.330,
-# Codex 0.171, and a Strands app. The Stash daemon runs on the host, outside the box, and the tool
-# reaches it through its control socket. `box` permits every `stash` command, so the operator's
-# policy forbids the ones that change the daemon: see README.md.
+# stash, the CLI of Stash, as the operator's PATH finds it. The Stash daemon runs outside the box,
+# and the tool reaches it through its control socket.
 [pack]
-name = "@box/stash"
+name = "stash"
 version = 1
 kind = "tool"
 
@@ -15,26 +12,24 @@ program = "stash"
 search = [{ env = "PATH" }]
 
 [inputs.stash.data-root]
-description = "The Stash data root, as the daemon was started with it."
+description = "The path of the Stash daemon's data root"
 from = "env:STASH_DATA_ROOT"
 default = "${{ home }}/.stash"
 
 [inputs.stash.control-root]
-description = "The folder of the Stash daemon's control socket, as the daemon was started with it."
+description = "The path of the Stash daemon's control root"
 from = "env:STASH_CONTROL_ROOT"
 default = "/tmp/stash-control"
 
 [run]
 command = ["${{ inputs.stash.path }}"]
+# npm's stash is a Node.js launcher for the binary in its platform package.
+installation = ["npm"]
 
-# Without them, a tool started from a shell with other roots would reach another daemon, or none.
 [env]
 STASH_DATA_ROOT = "${{ inputs.stash.data-root }}"
 STASH_CONTROL_ROOT = "${{ inputs.stash.control-root }}"
 
-# The CLI reads and writes the data root: the daemon's state, and the notes and queues it hands
-# over. It connects to the control socket, which takes a write grant on its folder. Linux cannot
-# grant a write without a read, so the folder is in both lists.
 [filesystem]
 read = ["${{ inputs.stash.data-root }}", "${{ inputs.stash.control-root }}"]
 write = ["${{ inputs.stash.data-root }}", "${{ inputs.stash.control-root }}"]

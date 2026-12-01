@@ -45,25 +45,42 @@ reach Stash only through the `stash` command. So a single Box policy on that com
 governs everything the agent does with Stash, including its searches, its notes, and the
 turns its hooks send.
 
-## Run the agent
+## Create your profile
 
 A Box profile sets which agent runs in a box, its model provider, and the tools it can
 use. See the
 [Box quickstart](https://strandsagents.com/docs/user-guide/box/quickstart/) to learn more.
-A pack adds a program or a setting to a profile. The `@box/stash` pack is a tool
-pack that lets the agent and its hooks run the `stash` CLI in the box. The Stash daemon
-stays on your machine, outside the box, and the tool connects to it.
+The profile needs a tool pack that lets the agent and its hooks run the `stash` CLI in
+the box. The Stash daemon stays on your machine, outside the box, and the tool connects
+to it.
 
-Make a profile with the pack, then run it from the project. This example uses Amazon
-Bedrock as the model provider:
+The [example `stash` pack](../../../examples/agentcore-runtime/strands-sdk-box/box/packs/stash/pack.toml)
+does this. To install it as one of your own packs, download it into your Box packs
+folder:
 
 ```bash
-box profile create claude-stash --with claude,bedrock,@box/stash
-box run claude-stash
+mkdir -p ~/.strands/box/packs/stash
+curl -fsSL -o ~/.strands/box/packs/stash/pack.toml \
+  https://raw.githubusercontent.com/strands-agents/stash/main/examples/agentcore-runtime/strands-sdk-box/box/packs/stash/pack.toml
 ```
 
-For Codex, use `--with codex,bedrock-mantle,@box/stash`. Codex runs the project's hooks
+Then make a profile with the pack. This example uses Amazon Bedrock as the model
+provider:
+
+```bash
+box profile create claude-stash --with claude,bedrock,stash
+```
+
+For Codex, use `--with codex,bedrock-mantle,stash`. Codex runs the project's hooks
 only after you trust the project and the hooks.
+
+## Run the agent
+
+Run the profile from the project:
+
+```bash
+box run claude-stash
+```
 
 ## Limit the agent to one mount
 
@@ -124,7 +141,7 @@ serves the mount outside the box. The box policy limits the agent to
 
 | What you see | What to do |
 |---|---|
-| `box: skipped tool stash (@box/stash): stash is not on PATH` | Make sure that `stash` is installed and on your `PATH` |
+| `box: skipped tool stash (stash): stash is not on PATH` | Make sure that `stash` is installed and on your `PATH` |
 | A hook fails with `EPERM` and `posix_spawn '/bin/sh'` | Run `stash attach ops --no-mcp` again |
 | `no mount "ops" is being served` | Start the daemon, then run `box run` again |
 | Codex runs no hook | Trust the project, then choose **Trust all and continue** at **Hooks need review** |
