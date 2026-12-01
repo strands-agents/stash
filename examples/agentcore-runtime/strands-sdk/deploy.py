@@ -287,6 +287,7 @@ def ensure_role(
     owner: str,
     policy: dict,
 ) -> str:
+    created = False
     try:
         role = iam.get_role(RoleName=role_name)["Role"]
     except ClientError as error:
@@ -298,7 +299,7 @@ def ensure_role(
             Description="AgentCore Runtime role for the Stash Strands sample",
             Tags=[{"Key": OWNER_TAG_KEY, "Value": owner}],
         )["Role"]
-        time.sleep(20)
+        created = True
     else:
         tags = {
             tag["Key"]: tag["Value"]
@@ -317,6 +318,8 @@ def ensure_role(
         PolicyName="stash-strands-runtime",
         PolicyDocument=json.dumps(policy),
     )
+    if created:
+        time.sleep(20)
     return role["Arn"]
 
 
