@@ -1,10 +1,23 @@
 # strands-stash-plugin
 
-Part of [Strands Stash](https://github.com/strands-agents/stash), which gives an agent its memory, knowledge bases, and MCP tools as files.
+[Strands Stash](https://github.com/strands-agents/stash) is a stateful
+workspace for agents. It mounts your context sources as one directory of
+files: Amazon Bedrock AgentCore Memory, knowledge bases, web search, AWS
+Context, MCP servers, and any store that a plugin serves. Your agent reads
+that directory with tools it already knows, such as `ls`, `cat`, `grep`, and
+`jq`. Source files stay outside the context window until the agent reads
+them. Stash sends steering, digests, and compact result views through the
+integration.
 
-Write a Stash source plugin in Python. The SDK speaks the
+A source is one store that a mount shows as a folder of files. A plugin is a
+program that serves a store as a source. Its `list`, `get`, and `search`
+methods give records, and Stash makes a file of each one. `plan` says what the mount loads
+when it starts. `ingest` writes the turns of the agent back.
+
+This SDK speaks the
 [plugin protocol](https://github.com/strands-agents/stash/blob/main/docs/user/plugins.md)
-for you: you write one function for each thing that your store can do.
+for you: you write one Python function for each method that your store
+serves.
 
 It needs Python 3.9 or later, and nothing else.
 
@@ -76,12 +89,11 @@ main = plugin.run
 
 - `initialize` gets the `settings` table of the source and the environment of
   the plugin. It returns the `state` that each other function gets first.
-- The plugin declares each method that has a function. Leave out the others.
 - `list` and `search` get a folder and filters only if the function has the
   parameters `scope` and `filters`. Otherwise the SDK refuses such a request
   with `unsupported`.
-- `@plugin.plan` returns what Stash loads when the mount starts. With no plan,
-  the mount loads nothing until a search or get request.
+- With no `@plugin.plan`, the mount loads nothing until a search or get
+  request.
 - `list` returns a page and the cursor of the next page (`None` at the end),
   or the records alone for the last page.
 - `search` returns records, or `(record, score)` pairs, best first.
@@ -94,8 +106,6 @@ main = plugin.run
   the state thread-safe, for example a `sqlite3` connection behind a
   `threading.Lock`.
 - Do not sleep for a rate limit. Raise `Failure.throttled`, and Stash retries.
-- [`examples/notes.py`](https://github.com/strands-agents/stash/blob/main/integrations/plugin-sdk/python/examples/notes.py)
-  uses `@plugin.list`, `@plugin.get`, and `@plugin.ingest`.
 
 ## A `Record`
 
@@ -138,15 +148,15 @@ plugin   = "perplexity"
 env      = { PERPLEXITY_API_KEY = { command = ["op", "read", "op://me/perplexity/api-key"] } }
 ```
 
-A source that writes the trajectory of the agent back sets
-`write.trajectory = {}`, and the plugin must serve `ingest`. The plugin gets
-only a few variables of the daemon, such as `PATH` and `HOME`, and the
-variables in `env`.
+Stash sends `ingest` only when the source sets `write.trajectory = {}`. The
+plugin gets only `env` and a few variables of the daemon, such as `PATH` and
+`HOME`.
 
 ## Try it
 
 [`examples/notes.py`](https://github.com/strands-agents/stash/blob/main/integrations/plugin-sdk/python/examples/notes.py)
-serves the Markdown files of one folder. It needs no other package:
+serves the Markdown files of one folder with `@plugin.list`, `@plugin.get`,
+and `@plugin.ingest`. It needs no other package:
 
 ```toml
 [sources.notes]
