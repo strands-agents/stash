@@ -55,12 +55,13 @@ the box. The Stash daemon stays on your machine, outside the box, and the tool c
 to it.
 
 The [example `stash` pack](../../../examples/agentcore-runtime/strands-sdk-box/box/packs/stash/pack.toml)
-does this. To install it as one of your own packs, copy its folder into your Box packs
+does this. To install it as one of your own packs, download it into your Box packs
 folder:
 
 ```bash
-mkdir -p ~/.strands/box/packs
-cp -R examples/agentcore-runtime/strands-sdk-box/box/packs/stash ~/.strands/box/packs/
+mkdir -p ~/.strands/box/packs/stash
+curl -fsSL -o ~/.strands/box/packs/stash/pack.toml \
+  https://raw.githubusercontent.com/strands-agents/stash/main/examples/agentcore-runtime/strands-sdk-box/box/packs/stash/pack.toml
 ```
 
 Then make a profile with the pack. This example uses Amazon Bedrock as the model
