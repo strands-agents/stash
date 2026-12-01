@@ -1,5 +1,5 @@
 # The box that app.py runs agent.py in, with `box run <this file>` from the session's mount.
-packs = ["@box/stash", "strands-agent"]
+packs = ["stash", "strands-agent"]
 policies = ["policy.dw"]
 
 [profile]

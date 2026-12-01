@@ -4,13 +4,12 @@ FROM ${RUNTIME_BASE_IMAGE}
 RUN dnf install -y --allowerasing ca-certificates python3.13 tar gzip shadow-utils \
     && dnf clean all
 
-# The box CLI, with the packs and policies that ship with it, and @box/stash.
+# The box CLI, with the packs and policies that ship with it.
 ARG BOX_VERSION=v0.3.1
 ARG BOX_SHA256=741d7f33db01e77974dd8c93c724de737e57b39b82fa03344933527e7e2b06d5
 RUN curl -fsSLo /tmp/box.tgz "https://github.com/strands-agents/box/releases/download/${BOX_VERSION}/box-cli-${BOX_VERSION}-aarch64-unknown-linux-gnu.tar.gz" \
     && echo "${BOX_SHA256}  /tmp/box.tgz" | sha256sum -c - \
     && mkdir -p /opt/box && tar -xzf /tmp/box.tgz -C /opt/box && rm /tmp/box.tgz
-COPY box/packs/stash/ /opt/box/resources/packs/stash/
 
 # The packages go in a venv, whose site-packages the strands-agent pack gives the agent. The
 # strands-stash wheel puts the stash binary in the venv's bin.
@@ -36,6 +35,7 @@ RUN useradd --create-home --home-dir /home/agent --uid 1000 agent \
     && install -d -o agent -g agent /home/agent/.strands /home/agent/.strands/box \
     && install -d /home/agent/.strands/box/packs /opt/stash-runtime
 
+COPY box/packs/stash/ /home/agent/.strands/box/packs/stash/
 COPY box/packs/strands-agent/ /home/agent/.strands/box/packs/strands-agent/
 COPY app.py runtime_stash.py stash.template.toml /opt/stash-runtime/
 COPY --chown=agent:agent box/profile.toml box/policy.dw /opt/stash-runtime/box/

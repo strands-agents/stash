@@ -6,7 +6,7 @@ permit (principal, action == Box::Action::"shell:exec", resource);
 permit (principal, action in [Box::Action::"fs:read", Box::Action::"fs:write"], resource)
 when { context.input.path == "/dev/null" };
 
-// @box/stash lets the box start each stash command. Keep the agent and the Strands store to the
+// The stash pack lets the box start each stash command. Keep the agent and the Strands store to the
 // research mount, and to the search and hook commands.
 @id("stash_only_research")
 forbid (principal, action == Box::Action::"shell:spawn", resource)

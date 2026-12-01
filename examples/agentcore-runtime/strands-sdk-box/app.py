@@ -37,7 +37,7 @@ def prepare_session(session_id: str) -> PreparedStash:
 
 
 def box_environment(session_id: str, prepared: PreparedStash) -> dict[str, str]:
-    # The box gives the agent none of these. @box/stash and the strands-agent pack
+    # The box gives the agent none of these. The stash and strands-agent packs
     # read them for the run, so the box's stash reaches this session's daemon.
     data_root = Path(os.environ["STASH_STORAGE_PREFIX"]) / "sessions" / session_id / ".stash"
     return {
