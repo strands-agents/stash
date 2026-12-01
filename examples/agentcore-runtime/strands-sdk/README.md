@@ -35,12 +35,12 @@ Memory with recent public information returned by WebSearch.
 - The Dockerfile and deployment scripts build, publish, deploy, and clean up
   the sample environment.
 
-## Availability
+## Packages
 
-This sample is a preview until compatible `@strands-agents/stash` and
-`strands-stash-memory-manager` releases are available from public package
-indexes. Keep the package versions pinned to tested releases when they become
-available.
+The Runtime image installs the Stash CLI from `@strands-agents/stash` on npm
+and `StrandsStash` from `strands-stash-memory-manager` on PyPI. It does not
+build either package from this repository. Keep the package versions pinned to
+releases that you have tested together.
 
 ## Flow
 

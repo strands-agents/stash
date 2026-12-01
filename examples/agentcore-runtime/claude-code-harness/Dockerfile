@@ -2,7 +2,7 @@ ARG RUNTIME_BASE_IMAGE=public.ecr.aws/amazonlinux/amazonlinux:2023
 FROM ${RUNTIME_BASE_IMAGE}
 
 RUN dnf install -y --allowerasing \
-      ca-certificates findutils git nodejs22 nodejs22-npm python3.13 which \
+      ca-certificates findutils git nodejs22 nodejs22-npm python3.13 shadow-utils which \
     && dnf clean all \
     && ln -s /usr/bin/node-22 /usr/local/bin/node \
     && ln -s /usr/bin/npm-22 /usr/local/bin/npm \

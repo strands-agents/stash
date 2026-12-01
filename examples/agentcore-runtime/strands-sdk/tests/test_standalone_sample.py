@@ -101,6 +101,73 @@ class StandaloneSampleTests(unittest.TestCase):
         self.assertIn('docker --config "$docker_config" buildx build', script)
         self.assertIn('rm -rf "$docker_config"', script)
 
+    def test_the_image_installs_the_package_that_provides_useradd(self):
+        dockerfile = (SAMPLE / "Dockerfile").read_text(encoding="utf-8")
+
+        install = dockerfile.index("dnf install")
+        useradd = dockerfile.index("RUN useradd")
+        self.assertIn("shadow-utils", dockerfile[install:useradd])
+
+    def test_new_role_waits_after_its_permissions_are_attached(self):
+        events = []
+
+        class Iam:
+            def get_role(self, **_kwargs):
+                raise ClientError(
+                    {"Error": {"Code": "NoSuchEntity", "Message": "missing"}},
+                    "GetRole",
+                )
+
+            def create_role(self, **_kwargs):
+                events.append("create")
+                return {"Role": {"Arn": "arn:aws:iam::123456789012:role/sample"}}
+
+            def update_assume_role_policy(self, **_kwargs):
+                events.append("trust")
+
+            def put_role_policy(self, **_kwargs):
+                events.append("permissions")
+
+        with patch.object(deploy.time, "sleep", side_effect=lambda _: events.append("wait")):
+            deploy.ensure_role(
+                Iam(),
+                role_name="sample",
+                region="us-west-2",
+                account="123456789012",
+                owner="owner",
+                policy={"Version": "2012-10-17", "Statement": []},
+            )
+
+        self.assertEqual(events, ["create", "trust", "permissions", "wait"])
+
+    def test_existing_role_update_does_not_wait_for_creation_propagation(self):
+        events = []
+
+        class Iam:
+            def get_role(self, **_kwargs):
+                return {"Role": {"Arn": "arn:aws:iam::123456789012:role/sample"}}
+
+            def list_role_tags(self, **_kwargs):
+                return {"Tags": [{"Key": deploy.OWNER_TAG_KEY, "Value": "owner"}]}
+
+            def update_assume_role_policy(self, **_kwargs):
+                events.append("trust")
+
+            def put_role_policy(self, **_kwargs):
+                events.append("permissions")
+
+        with patch.object(deploy.time, "sleep", side_effect=lambda _: events.append("wait")):
+            deploy.ensure_role(
+                Iam(),
+                role_name="sample",
+                region="us-west-2",
+                account="123456789012",
+                owner="owner",
+                policy={"Version": "2012-10-17", "Statement": []},
+            )
+
+        self.assertEqual(events, ["trust", "permissions"])
+
     def test_cleanup_waits_until_the_endpoint_is_absent(self):
         class Control:
             def get_agent_runtime_endpoint(self, **_kwargs):

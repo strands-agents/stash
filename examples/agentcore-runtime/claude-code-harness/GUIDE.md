@@ -51,9 +51,10 @@ the image.
 - either existing VPC and S3 Files identifiers or the optional infrastructure
   stack in this sample.
 
-This sample requires a Stash release that publishes the
-`@strands-agents/stash` npm package. Developers consume that release; they do
-not build Stash in the Runtime image.
+The Dockerfile installs the published Stash CLI from
+`@strands-agents/stash` on npm. It does not build Stash in the Runtime image.
+This harness integration uses `stash attach` and `stash mcp`; it does not
+install the Strands memory-manager package.
 
 ## Architecture
 

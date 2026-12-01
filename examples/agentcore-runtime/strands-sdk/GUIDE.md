@@ -58,11 +58,9 @@ authoritative `mount_point` reported by `stash status` before constructing
 - released versions of `@strands-agents/stash`, `strands-agents`, and the
   `strands-stash-memory-manager` package.
 
-The last package is the planned distribution of `StrandsStash`. This sample is
-a preview until compatible `@strands-agents/stash` and
-`strands-stash-memory-manager` releases are available from public package
-indexes. When Strands vends the manager directly, remove that package and
-import it from the Strands SDK instead.
+The Dockerfile installs the Stash CLI from npm and `StrandsStash` from the
+`strands-stash-memory-manager` package on PyPI. Keep those versions and
+`strands-agents` pinned to a combination that you have tested together.
 
 ## Configure
 
