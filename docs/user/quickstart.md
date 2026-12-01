@@ -32,6 +32,19 @@ If your shell cannot find `stash`, add the install directory to `PATH`:
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
+You can also install Stash with npm or with Python:
+
+```bash
+npm install -g @strands-agents/stash
+pipx install strands-stash          # or: uv tool install strands-stash
+```
+
+Each command installs the same `stash` binary. Use a global install, as above.
+Do not run Stash with `npx` or `uvx`, and do not install it into the
+`node_modules` or the virtual environment of a project. `stash attach` writes
+the path of the binary into your hooks, and these places can move or delete the
+binary.
+
 ## 2. Configure a local mount
 
 Create `stash.toml`:

@@ -52,15 +52,24 @@ and it runs on Linux (x86-64 and arm64) and on macOS with Apple silicon.
 npm install -g @strands-agents/stash
 ```
 
-Or, without Node:
+Or with Python:
+
+```sh
+pipx install strands-stash        # or: uv tool install strands-stash
+```
+
+Or, without Node or Python:
 
 ```sh
 curl -fsSL https://github.com/strands-agents/stash/releases/latest/download/install.sh | sh
 ```
 
-Run `stash --version` to check that it worked. Install with npm globally (`-g`),
-not with `npx`: `stash attach` writes the path of the binary into your hooks, so
-it must not move. For other ways to install, see the
+Run `stash --version` to check that it worked. Install Stash as a global tool
+(`npm install -g`, `pipx`, or `uv tool install`), not with `npx` or `uvx`, and
+not into the `node_modules` or the virtual environment of a project:
+`stash attach` writes the path of the binary into your hooks, so it must not
+move. Prebuilt binaries cover Linux (x86_64 and arm64, glibc 2.17 or later) and
+macOS on Apple silicon. For more about each way to install, see the
 [quickstart](docs/user/quickstart.md).
 
 ## Mount your first source
