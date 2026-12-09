@@ -1,5 +1,5 @@
 Closes #
-<!-- Above: the issue that this pull request does. If no issue exists, file one first. -->
+<!-- Above: the issue that this pull request does. With no issue, remove the line (AGENTS.md → "Issues"). -->
 
 ## Why
 
