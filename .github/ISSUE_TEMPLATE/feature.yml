@@ -1,12 +1,11 @@
 name: Feature
 description: A result that needs two or more pull requests. Its Task sub-issues hold the work.
-title: "feat(<scope>): <the result>"
 type: Feature
 body:
   - type: markdown
     attributes:
       value: |
-        The title is a Conventional Commits subject, for example `feat(cli)!: group the verbs into sub-commands`. Use `!` when the Feature moves a surface in the `AGENTS.md` STOP table.
+        The title names the result in plain words, for example `Smart local search: index the mount for keyword search`.
         A maintainer splits the Feature into Task sub-issues, and links their order.
   - type: textarea
     id: problem

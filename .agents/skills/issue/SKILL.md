@@ -132,7 +132,8 @@ assigns the Task to itself and adds the `In progress:` comment. `pm` →
 
 ## Title
 
-A Conventional Commits subject, as `develop` → "Commit message" gives:
+A Feature names its result in plain words. A Task or a Bug has a Conventional
+Commits subject, as `develop` → "Commit message" gives:
 `<type>[(scope)][!]: <description>`. Use `!` when the issue moves a STOP-table
 surface. For example `fix(daemon): mark a mount failed when its source cannot
 start`, or `docs(design): decide the shape of the CLI command tree` for a
