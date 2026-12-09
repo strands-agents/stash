@@ -141,7 +141,7 @@ jobs:
       # The end-to-end tests of `tests/sources/mcp.rs` run real MCP servers as
       # local commands: Python ones with `uvx`, and Playwright with the
       # runner's own `npx`.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # Only a push to `main` saves the cache, so a release, a manual run, or a
           # pull request cannot poison the cache that `main` shares.
