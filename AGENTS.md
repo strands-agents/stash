@@ -71,20 +71,21 @@ test suites, so do not run them; record that in `## Tests`.
 
 ## Issues
 
-The work is in issues in `strands-agents/stash`. File each one with `issue`,
-which owns the issue shape that `pm` reads. No project board holds them: the
-labels, the assignees, and the linked pull requests show their state.
+Planned work is in `strands-agents/stash` issues. File each one with `issue`,
+which owns the issue shape that `pm` reads. Labels, assignees, and linked pull
+requests show their state; a board only shows it.
 
+- **File an issue first**, except for a fix of a few lines, or a dependency or
+  CI change.
 - **A Task is one pull request**, and its title is the commit subject.
 - **Only a person adds the `ready` label.** `ready` approves the scope of the
   issue and each STOP-table surface that it moves. A worker starts only a
   `ready` Task.
-- **Mark the Task that you work on**, as `issue` → "Owner comments" says, so
-  `pm` does not start it a second time.
-- **Each pull request names its issue:** `Closes #N` on the first line of the
-  description, the commit footer `Refs: #N`, and the branch `<type>/<N>-<slug>`
-  (for example `feat/116-cli-command-tree`). If no issue exists, file one before
-  you open the pull request.
+- **Mark the Task that you work on** (`issue` → "Owner comments"), so `pm`
+  does not start it twice.
+- **A pull request names its issue, if any:** `Closes #N` first in the
+  description, the footer `Refs: #N`, and the branch `<type>/<N>-<slug>`
+  (`feat/116-cli-command-tree`), or `<type>/<slug>` with no issue.
 
 ## User documentation
 

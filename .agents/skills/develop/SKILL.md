@@ -212,7 +212,7 @@ What was run and what it proved, naming the test that pins each claim. What was
 not run, and what is still broken.
 
 BREAKING CHANGE: <what breaks, only for a breaking change>
-Refs: #<the issue>
+Refs: #<the issue, if there is one>
 ```
 
 **A claim about behaviour names its test, or it is not a claim.** A later

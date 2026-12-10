@@ -29,6 +29,7 @@ Each fact has one location. Do not copy it into the body: a copy goes stale.
 | the priority | the `P0` or `P1` label, which a person adds. An issue with neither label comes after `P1`. |
 | the owner of the work | the assignee and the newest owner comment |
 | the pull request | `Closes #N` in its description |
+| the boards | a view of the facts above. The Stash team board adds each issue. A person adds each large Feature to the public Strands Agents Roadmap. This skill sets no board field. |
 
 **The types.** A **Task** is one logical change, one pull request, one worker.
 A **Bug** is a Task for a defect, with the steps to reproduce. A **Feature**
@@ -39,7 +40,7 @@ its work. A Feature with one sub-issue is a Task.
 
 | label | add it when |
 |---|---|
-| `area:<owner>` | the change touches that owner (table below). Use one or two. Three or more: split the issue. |
+| `area:<owner>` | the change touches that owner (table below). A Task or a Bug has one or two; three or more: split it. A Feature has the area of each sub-issue. |
 | `ready` | a person approved the scope, and each STOP-table surface that the issue moves. Only a person adds it. |
 | `P0`, `P1` | a person set the priority. `P0` is the highest. |
 | `stop-surface` | the change moves a surface in the `AGENTS.md` STOP table |
@@ -131,7 +132,8 @@ assigns the Task to itself and adds the `In progress:` comment. `pm` →
 
 ## Title
 
-A Conventional Commits subject, as `develop` → "Commit message" gives:
+A Feature names its result in plain words. A Task or a Bug has a Conventional
+Commits subject, as `develop` → "Commit message" gives:
 `<type>[(scope)][!]: <description>`. Use `!` when the issue moves a STOP-table
 surface. For example `fix(daemon): mark a mount failed when its source cannot
 start`, or `docs(design): decide the shape of the CLI command tree` for a
