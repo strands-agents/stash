@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
-use stash_backend::testing::{FakeSource, render};
+use stash_backend::testing::{FakeSource, call_file, render};
 use stash_backend::{
-    AdditionalFile, AnySource, BackendEntry, BackendError, BackendErrorKind, BackendId,
-    CallFailure, CallFolder, Capability, Content, Cursor, HydrationPlan, ListRequest, MemoryEntry,
-    NamespaceScope, Page, Scored, SearchRequest, Step, ToolEntry,
+    AnySource, BackendEntry, BackendError, BackendErrorKind, BackendId, CallFailure, CallFolder,
+    Capability, Content, Cursor, HydrationPlan, ListRequest, MemoryEntry, NamespaceScope, Page,
+    RecordRole, Scored, SearchRequest, Step, ToolEntry,
 };
 use stash_path::{BackendDirPath, StashDirPath};
 
@@ -710,11 +710,11 @@ impl AnySource for Tooled {
         };
         let dir = format!("_tools_results/graph/2026110{call}T000000000Z-abcd1234");
         Ok(CallFolder {
-            files: vec![AdditionalFile {
-                path: format!("{dir}/content/1.txt"),
-                bytes: b"nodes".to_vec(),
-            }],
-            dir,
+            records: vec![call_file(
+                &format!("{dir}/content/1.txt"),
+                b"nodes",
+                RecordRole::Content,
+            )],
             summary: "nodes".to_string(),
             failure: is_error.then_some(CallFailure::Flagged(BackendErrorKind::Other)),
         })
@@ -723,13 +723,9 @@ impl AnySource for Tooled {
 
 /// A graph laid out as an overview and one file for each node.
 fn laid_out() -> CallFolder {
-    let file = |path: &str| AdditionalFile {
-        path: path.to_string(),
-        bytes: path.as_bytes().to_vec(),
-    };
+    let file = |path: &str| call_file(path, path.as_bytes(), RecordRole::Content);
     CallFolder {
-        dir: "graph".to_string(),
-        files: vec![
+        records: vec![
             file("graph/_graph.md"),
             file("graph/nodes/glueTable/claims.md"),
         ],
@@ -820,11 +816,16 @@ async fn a_tool_result_in_the_kinds_own_layout_is_placed_where_the_kind_puts_it(
     let planned = files_under(&served, "web");
 
     let mut again = laid_out();
-    again.files[1].bytes = b"newer".to_vec();
-    again.files.push(AdditionalFile {
-        path: "graph/nodes/glueTable/payments.md".to_string(),
-        bytes: b"payments".to_vec(),
-    });
+    again.records[1] = call_file(
+        "graph/nodes/glueTable/claims.md",
+        b"newer",
+        RecordRole::Content,
+    );
+    again.records.push(call_file(
+        "graph/nodes/glueTable/payments.md",
+        b"payments",
+        RecordRole::Content,
+    ));
     let placed = served.write_call_result(&mn("web"), again).await.unwrap();
     let called = files_under(&served, "web");
     let node = served.read("web/graph/nodes/glueTable/claims.md");

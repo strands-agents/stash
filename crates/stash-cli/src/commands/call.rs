@@ -104,12 +104,12 @@ pub(crate) fn printed(result: &CallResult) -> String {
     if !result.shown.is_empty() {
         return result.shown.clone();
     }
-    let names: Vec<&str> = result
+    let names: Vec<String> = result
         .files
         .iter()
         .map(|file| {
-            file.strip_prefix(&result.dir)
-                .map_or(file.as_str(), |name| name.trim_start_matches('/'))
+            let dir = format!("{}/", result.dir.trim_end_matches('/'));
+            file.strip_prefix(&dir).unwrap_or(file).to_string()
         })
         .collect();
     format!("  {}/\n  {}\n", result.dir, names.join("  "))

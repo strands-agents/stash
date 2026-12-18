@@ -4,6 +4,55 @@ use proptest::prelude::*;
 use serde_json::Value;
 
 use super::*;
+use crate::tool_result::METADATA_FILE;
+
+/// The files of a `_tools_results/` folder, `call_metadata.json` as its
+/// metadata.
+fn generic<'a>(files: &[(&'a str, &'a [u8])]) -> Vec<ShownFile<'a>> {
+    (files.iter())
+        .map(|(name, bytes)| {
+            let role = match *name == METADATA_FILE {
+                true => RecordRole::Metadata,
+                false => RecordRole::Content,
+            };
+            ShownFile::generic(name, bytes, role)
+        })
+        .collect()
+}
+
+/// How a call in the kind's own layout shows each file, by its name: each
+/// file that is neither inline nor a preview is a reference.
+#[derive(Default)]
+struct Presentations<'a> {
+    inline: Vec<&'a str>,
+    previews: Vec<(&'a str, &'a str)>,
+}
+
+/// The files of a call in the kind's own layout, each as `presentations` says.
+fn presented<'a>(
+    files: &[(&'a str, &'a [u8])],
+    presentations: &Presentations<'a>,
+) -> Vec<ShownFile<'a>> {
+    (files.iter())
+        .map(|(name, bytes)| {
+            let preview = presentations.previews.iter().find(|(file, _)| file == name);
+            let presentation = if presentations.inline.contains(name) {
+                Presentation::Inline
+            } else if preview.is_some() {
+                Presentation::Preview
+            } else {
+                Presentation::Reference
+            };
+            ShownFile {
+                name,
+                bytes,
+                presentation,
+                preview: preview.map_or("", |(_, preview)| preview),
+                role: RecordRole::Content,
+            }
+        })
+        .collect()
+}
 
 const DIR: &str = "/m/mcp/issues/_tools_results/search/1";
 
@@ -30,7 +79,7 @@ fn printed_in(dir: &str, files: &[(String, Vec<u8>)], is_error: bool) -> String 
         .iter()
         .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
-    after_folder(dir, call_output(dir, &files, "line", is_error))
+    after_folder(dir, call_output(dir, &generic(&files), "line", is_error))
 }
 
 /// `out` without its partial header, when it has one: the text of its files.
@@ -68,7 +117,7 @@ fn the_folder_lines_print_only_when_the_agent_needs_the_folder() {
             .iter()
             .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
             .collect();
-        call_output(DIR, &files, "line", is_error)
+        call_output(DIR, &generic(&files), "line", is_error)
     };
 
     assert_eq!(
@@ -92,7 +141,7 @@ fn the_folder_lines_print_only_when_the_agent_needs_the_folder() {
         .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
     assert!(
-        call_output(DIR, &image, "line", false).starts_with(&lines("content/1.png")),
+        call_output(DIR, &generic(&image), "line", false).starts_with(&lines("content/1.png")),
         "a file that is not text"
     );
     let empty = folder(&[]);
@@ -101,7 +150,7 @@ fn the_folder_lines_print_only_when_the_agent_needs_the_folder() {
         .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
     assert_eq!(
-        call_output(DIR, &empty, "line", false),
+        call_output(DIR, &generic(&empty), "line", false),
         format!("  {DIR}/\n  call_metadata.json\nline\n"),
         "a folder with no answer, whose metadata tells why"
     );
@@ -260,8 +309,9 @@ fn the_preview_line_prints_only_when_it_tells_what_the_files_do_not() {
         .iter()
         .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
         .collect();
-    let output =
-        |line: &str, is_error: bool| after_folder(DIR, call_output(DIR, &files, line, is_error));
+    let output = |line: &str, is_error: bool| {
+        after_folder(DIR, call_output(DIR, &generic(&files), line, is_error))
+    };
 
     assert_eq!(output("n: 7", false), "{\"n\":7}\n", "the text says it all");
     assert_eq!(
@@ -328,26 +378,34 @@ fn a_listing_shows_previews_whole_until_the_budget_then_the_first_line_of_each()
 /// What `tool call` prints after the listing for `answer`, from the folder
 /// that `tool_result::project` writes.
 fn seen(answer: Value, failed: bool) -> String {
-    use crate::tool_result::{ToolCall, project};
+    use crate::tool_result::{CallFolder, Invocation, project};
     use crate::tools::ToolOutput;
     let mut output: ToolOutput = serde_json::from_value(answer).unwrap();
     output.is_error |= failed;
     let result = Ok(output);
     let input = serde_json::json!({});
-    let call = ToolCall {
+    let call = Invocation {
         tool: "t",
         stem: "t",
         input: &input,
         at: std::time::SystemTime::UNIX_EPOCH,
     };
-    let folder = project(&call, &result);
-    let prefix = format!("{}/", folder.dir);
-    let files: Vec<(&str, &[u8])> = folder
-        .files
-        .iter()
-        .map(|file| {
-            let name = file.path.strip_prefix(&prefix).unwrap_or(&file.path);
-            (name, file.bytes.as_slice())
+    let folder = CallFolder::of(&call, project(&call, &result)).unwrap();
+    let prefix = format!("{}/", folder.records[0].entry.path.parent());
+    let names: Vec<String> = (folder.records.iter())
+        .map(|record| {
+            let path = record.entry.path.to_string();
+            path.strip_prefix(&prefix).unwrap_or(&path).to_string()
+        })
+        .collect();
+    let files: Vec<ShownFile> = (names.iter().zip(&folder.records))
+        .map(|(name, record)| {
+            let bytes = record
+                .entry
+                .content
+                .as_ref()
+                .map_or(&[][..], |c| &c.bytes[..]);
+            ShownFile::generic(name, bytes, record.role)
         })
         .collect();
     after_folder(
@@ -655,7 +713,7 @@ proptest! {
             .zip(&files)
             .map(|(name, (_, bytes))| (name.as_str(), bytes.as_slice()))
             .collect();
-        let out = call_output(DIR, &files, "line", is_error);
+        let out = call_output(DIR, &generic(&files), "line", is_error);
         // A paging line prints whole, because the agent calls again with its whole token.
         // The folder lines name the files, and the limit is for what follows them.
         let folder = format!("  {DIR}/\n");
@@ -778,7 +836,7 @@ fn an_unsaved_file_is_left_out_of_the_folder_line_and_no_note_tells_the_agent_to
         max_file_bytes: 64,
     };
 
-    let out = call_output_unsaved(DIR, &files, "line", false, unsaved);
+    let out = call_output_unsaved(DIR, &generic(&files), "line", false, unsaved);
 
     assert!(
         out.starts_with(&format!(
@@ -1316,4 +1374,354 @@ fn a_long_path_or_a_long_json_key_still_prints_the_start_of_a_long_text() {
         assert!(shown.contains("[partial view"), "{shown}");
         assert!(shown.chars().count() <= 20_000, "{}", shown.chars().count());
     }
+}
+
+#[test]
+fn a_laid_out_call_prints_its_inline_file_whole_and_the_name_of_each_referenced_file() {
+    let files: [(&str, &[u8]); 4] = [
+        ("search/page.md", b"# the page"),
+        ("nodes/rule/a.md", b"# node a"),
+        ("nodes/glueTable/b.md", b"# node b"),
+        ("extra.md", b"# extra"),
+    ];
+    let presentations = Presentations {
+        inline: vec!["search/page.md"],
+        previews: Vec::new(),
+    };
+
+    let shown = call_output_unsaved(
+        "/m/graph",
+        &presented(&files, &presentations),
+        "done",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(
+        shown.starts_with(
+            "  /m/graph/\n  search/page.md  nodes/rule/a.md  nodes/glueTable/b.md  extra.md\n"
+        ),
+        "the names fit, so each file shows by its name: {shown}"
+    );
+    assert!(shown.contains("# the page"), "{shown}");
+    assert!(
+        !shown.contains("node a"),
+        "the page names the records, so no preview prints: {shown}"
+    );
+}
+
+#[test]
+fn a_laid_out_call_prints_a_line_of_each_preview_file_and_its_preview() {
+    let files: [(&str, &[u8]); 2] = [
+        ("runbooks/deploy.md", b"# Deploy\n\nthe whole runbook"),
+        ("runbooks/rollback.md", b"# Rollback\n\nthe whole runbook"),
+    ];
+    let presentations = Presentations {
+        inline: Vec::new(),
+        previews: vec![
+            ("runbooks/deploy.md", "Deploy runbook\n12 KB"),
+            ("runbooks/rollback.md", "Rollback steps"),
+        ],
+    };
+
+    let shown = call_output_unsaved(
+        "/m/s3",
+        &presented(&files, &presentations),
+        "2 objects",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(
+        shown.starts_with(
+            "  /m/s3/\n  runbooks/deploy.md  Deploy runbook 12 KB\n  runbooks/rollback.md  Rollback steps\n"
+        ),
+        "each file prints as one line, its name and its preview: {shown}"
+    );
+    assert!(
+        !shown.contains("the whole runbook"),
+        "no file prints whole: {shown}"
+    );
+}
+
+#[test]
+fn each_file_of_a_laid_out_call_prints_as_its_presentation_says_in_any_order() {
+    let files: [(&str, &[u8]); 3] = [
+        ("nodes/a.md", b"# node a"),
+        ("objects/deploy.md", b"# the whole runbook"),
+        ("search/page.md", b"# the page"),
+    ];
+    let presentations = Presentations {
+        inline: vec!["search/page.md"],
+        previews: vec![("objects/deploy.md", "Deploy runbook")],
+    };
+
+    let shown = call_output_unsaved(
+        "/m/x",
+        &presented(&files, &presentations),
+        "done",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(
+        shown.contains("# the page"),
+        "the inline file prints whole, though it comes last: {shown}"
+    );
+    assert!(
+        shown.contains("  objects/deploy.md  Deploy runbook\n"),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("the whole runbook"),
+        "a preview file does not print whole: {shown}"
+    );
+    assert!(shown.contains("  nodes/a.md  search/page.md\n"), "{shown}");
+    assert!(!shown.contains("# node a"), "{shown}");
+}
+
+#[test]
+fn referenced_files_in_a_folder_show_as_its_count_only_when_their_names_pass_the_budget() {
+    let names: Vec<String> = (1..=2000).map(|n| format!("nodes/{n:04}.md")).collect();
+    let mut files: Vec<(&str, &[u8])> = vec![("page.md", b"# the page"), ("loose.md", b"x")];
+    files.extend(names.iter().map(|name| (name.as_str(), &b"# node"[..])));
+    let presentations = Presentations {
+        inline: vec!["page.md"],
+        previews: Vec::new(),
+    };
+
+    let shown = call_output_unsaved(
+        "/m/graph",
+        &presented(&files, &presentations),
+        "done",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(
+        shown.starts_with("  /m/graph/\n  page.md  nodes/ (2000 files)  ./ (1 file)\n"),
+        "an inline file keeps its name, and each reference is counted: {}",
+        shown.lines().take(2).collect::<Vec<_>>().join("\n")
+    );
+
+    assert!(
+        !shown.contains("nodes/0001.md"),
+        "no grouped file shows by its name"
+    );
+    assert!(shown.contains("# the page"));
+}
+
+#[test]
+fn preview_lines_stop_at_the_budget_of_the_output_and_count_the_rest_by_folder() {
+    let names: Vec<String> = (1..=300).map(|n| format!("issues/{n:03}.md")).collect();
+    let preview = "x".repeat(OVERFLOW_LINE_CHARS);
+    let files: Vec<(&str, &[u8])> = names
+        .iter()
+        .map(|name| (name.as_str(), &b"body"[..]))
+        .collect();
+    let presentations = Presentations {
+        inline: Vec::new(),
+        previews: names
+            .iter()
+            .map(|name| (name.as_str(), preview.as_str()))
+            .collect(),
+    };
+
+    let shown = call_output_unsaved(
+        "/m/gh",
+        &presented(&files, &presentations),
+        "300 issues",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(
+        shown.contains("  issues/001.md  xxx"),
+        "the first files print: {shown}"
+    );
+    assert!(!shown.contains("issues/300.md"), "the last ones do not");
+    assert!(
+        shown.chars().count() < INLINE_LIMIT + 1_000,
+        "the output stays near the budget: {}",
+        shown.chars().count()
+    );
+    let tail = shown
+        .lines()
+        .find(|line| line.contains("more files, not shown here"))
+        .unwrap();
+    assert!(
+        tail.contains("issues/ ("),
+        "the rest are counted by folder: {tail}"
+    );
+}
+
+#[test]
+fn the_inline_files_and_the_preview_lines_of_a_laid_out_call_share_one_budget() {
+    let page = "p".repeat(15_000);
+    let names: Vec<String> = (1..=100).map(|n| format!("objects/{n:03}.md")).collect();
+    let preview = "x".repeat(OVERFLOW_LINE_CHARS);
+    let mut files: Vec<(&str, &[u8])> = vec![("page.md", page.as_bytes())];
+    files.extend(names.iter().map(|name| (name.as_str(), &b"body"[..])));
+    let presentations = Presentations {
+        inline: vec!["page.md"],
+        previews: names
+            .iter()
+            .map(|name| (name.as_str(), preview.as_str()))
+            .collect(),
+    };
+
+    let shown = call_output_unsaved(
+        "/m/x",
+        &presented(&files, &presentations),
+        "done",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(shown.contains(&page), "the inline page prints whole first");
+    assert!(
+        shown.chars().count() < INLINE_LIMIT + 1_000,
+        "the page and the previews stay within one budget: {}",
+        shown.chars().count()
+    );
+    assert!(
+        shown.contains("more files, not shown here"),
+        "the previews take only what is left"
+    );
+}
+
+#[test]
+fn the_metadata_of_a_call_is_known_by_its_role_and_not_by_its_name() {
+    let files = [
+        ShownFile::generic("about.json", b"{\"tool\": \"t\"}", RecordRole::Metadata),
+        ShownFile::generic("content/1.txt", b"found 3", RecordRole::Content),
+        ShownFile::generic(METADATA_FILE, b"the tool's own file", RecordRole::Content),
+    ];
+
+    let out = call_output(DIR, &files, "line", false);
+
+    assert!(
+        !out.contains("\"tool\""),
+        "a metadata file does not print: {out}"
+    );
+    assert!(out.contains("found 3"), "{out}");
+    assert!(
+        out.contains("the tool's own file"),
+        "a content file prints, whatever its name: {out}"
+    );
+    assert!(
+        out.contains("about.json"),
+        "the folder line names each file: {out}"
+    );
+}
+
+#[test]
+fn the_lead_of_a_laid_out_call_takes_its_room_from_the_preview_lines() {
+    let unsaved_names: Vec<String> = (1..=50).map(|n| format!("pages/{n:02}.md")).collect();
+    let preview_names: Vec<String> = (1..=300).map(|n| format!("issues/{n:03}.md")).collect();
+    let preview = "x".repeat(OVERFLOW_LINE_CHARS);
+    let mut files: Vec<(&str, &[u8])> = (unsaved_names.iter())
+        .map(|name| (name.as_str(), &b"x"[..]))
+        .collect();
+    files.extend(
+        preview_names
+            .iter()
+            .map(|name| (name.as_str(), &b"# issue"[..])),
+    );
+    let presentations = Presentations {
+        inline: unsaved_names.iter().map(String::as_str).collect(),
+        previews: (preview_names.iter())
+            .map(|name| (name.as_str(), preview.as_str()))
+            .collect(),
+    };
+    let lost: Vec<&str> = unsaved_names.iter().map(String::as_str).collect();
+    let unsaved = Unsaved {
+        names: &lost,
+        max_file_bytes: 0,
+    };
+
+    let shown = call_output_unsaved(
+        "/m/graph",
+        &presented(&files, &presentations),
+        "done",
+        true,
+        unsaved,
+    );
+
+    let lead: usize = (shown.lines())
+        .filter(|line| line.starts_with("error: ") || line.starts_with(FAILED))
+        .map(|line| line.chars().count() + 1)
+        .sum();
+    assert!(lead > 4_000, "a lead of fifty lines: {lead}");
+    assert!(
+        shown.chars().count() < INLINE_LIMIT + 1_000,
+        "the preview lines leave room for the lead: {}",
+        shown.chars().count()
+    );
+}
+
+#[test]
+fn referenced_files_in_no_folder_show_as_one_count_when_their_names_pass_the_budget() {
+    let names: Vec<String> = (1..=3000).map(|n| format!("{n:04}.md")).collect();
+    let mut files: Vec<(&str, &[u8])> = vec![("page.md", b"# the page")];
+    files.extend(names.iter().map(|name| (name.as_str(), &b"# node"[..])));
+    let presentations = Presentations {
+        inline: vec!["page.md"],
+        previews: Vec::new(),
+    };
+
+    let shown = call_output_unsaved(
+        "/m/graph",
+        &presented(&files, &presentations),
+        "done",
+        false,
+        Unsaved::default(),
+    );
+
+    assert!(
+        shown.starts_with("  /m/graph/\n  page.md  ./ (3000 files)\n"),
+        "{}",
+        shown.lines().take(2).collect::<Vec<_>>().join("\n")
+    );
+    assert!(
+        shown.chars().count() < INLINE_LIMIT,
+        "{}",
+        shown.chars().count()
+    );
+}
+
+#[test]
+fn a_file_too_large_to_save_is_named_whatever_its_presentation() {
+    let big = vec![b'x'; 100];
+    let files: [(&str, &[u8]); 3] = [
+        ("page.md", b"# the page"),
+        ("issues/1.md", &big),
+        ("nodes/a.md", &big),
+    ];
+    let presentations = Presentations {
+        inline: vec!["page.md"],
+        previews: vec![("issues/1.md", "the issue")],
+    };
+    let unsaved = Unsaved {
+        names: &["issues/1.md", "nodes/a.md"],
+        max_file_bytes: 64,
+    };
+
+    let shown = call_output_unsaved(
+        "/m/graph",
+        &presented(&files, &presentations),
+        "done",
+        false,
+        unsaved,
+    );
+
+    for name in ["issues/1.md", "nodes/a.md"] {
+        assert!(
+            shown.contains(&format!(
+                "error: {name} (100 B) is larger than 64 B (25% of cache_max_bytes), so it was not saved\n"
+            )),
+            "a preview and a reference file that were not saved are named: {shown}"
+        );
+    }
+    assert!(!shown.contains("  issues/1.md  the issue"), "{shown}");
 }

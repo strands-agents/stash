@@ -16,15 +16,18 @@ use std::collections::HashSet;
 use std::time::SystemTime;
 
 use base64::Engine as _;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
+use stash_path::{BackendDirPath, BackendFilePath, FileName, PathError};
 use time::OffsetDateTime;
 
 use crate::error::{BackendError, BackendErrorKind, Result};
-use crate::file_projection::{AdditionalFile, Timestamp};
-use crate::render::{content_id, file_stem};
+use crate::file_projection::{AdditionalFile, Body, FileProjection, Templates, Timestamp};
+use crate::render::{content_id, entry, file_stem};
 use crate::shown::size;
 use crate::shown::summary::{self, Facts};
 use crate::tools::{ContentBlock, ToolOutput};
+use crate::types::BackendEntry;
 
 /// The folder under a source root that holds the results of its tool calls.
 pub const RESULTS_FOLDER: &str = "_tools_results";
@@ -37,14 +40,13 @@ const STRUCTURED_FILE: &str = "content/structured.json";
 const WRAPPER_KEYS: [&str; 4] = ["result", "content", "items", "entities"];
 
 impl CallFolder {
-    /// The bytes of the files that hold what the tool returned: all of them
-    /// except `call_metadata.json`, which Stash wrote about the call.
+    /// The bytes of the files that hold what the tool returned: each but the
+    /// [`RecordRole::Metadata`] ones, which Stash wrote about the call.
     pub fn content_bytes(&self) -> usize {
-        let metadata = format!("{}/{METADATA_FILE}", self.dir);
-        self.files
-            .iter()
-            .filter(|file| file.path != metadata)
-            .map(|file| file.bytes.len())
+        (self.records.iter())
+            .filter(|record| record.role == RecordRole::Content)
+            .filter_map(|record| record.entry.content.as_ref())
+            .map(|content| content.bytes.len())
             .sum()
     }
 
@@ -52,10 +54,16 @@ impl CallFolder {
     pub fn is_error(&self) -> bool {
         self.failure.is_some()
     }
+
+    /// The output shows the call as a `_tools_results/` folder: each of its
+    /// records is [`Presentation::Auto`].
+    pub fn is_generic(&self) -> bool {
+        (self.records.iter()).all(|record| record.presentation == Presentation::Auto)
+    }
 }
 
 /// One call of a tool.
-pub struct ToolCall<'a> {
+pub struct Invocation<'a> {
     /// The name that the source calls the tool by.
     pub tool: &'a str,
     /// The tool's file stem in `_tools/`, so that its results sit next to it.
@@ -67,13 +75,110 @@ pub struct ToolCall<'a> {
 /// The files of one call, each at a path under the source root.
 #[derive(Debug)]
 pub struct CallFolder {
-    pub dir: String,
-    pub files: Vec<AdditionalFile>,
+    /// Each file of the call, in the order of the records of its answer.
+    pub records: Vec<RenderedRecord>,
     /// One line for the agent: the error, the shape of the data, or its first
     /// lines (`shown::summary`).
     pub summary: String,
     /// Why the call failed. `None` for a call that worked.
     pub failure: Option<CallFailure>,
+}
+
+/// The answer of one tool call, as records ([`Invokes::invoke`](crate::Invokes::invoke)).
+/// A kind with no layout of its own makes it with [`project`].
+pub struct InvokeResult {
+    /// Each record becomes a file at its `dir()` and `file_name()` under the
+    /// source root.
+    pub records: Vec<ProjectedRecord>,
+    /// One line for the agent about the answer. `None` for an answer that its
+    /// records tell.
+    pub summary: Option<String>,
+    /// Why the call failed. `None` for a call that worked.
+    pub failure: Option<CallFailure>,
+}
+
+/// One record of an answer, how the output of the call shows its file, and
+/// what it holds.
+pub struct ProjectedRecord {
+    pub projection: Box<dyn FileProjection>,
+    pub presentation: Presentation,
+    pub role: RecordRole,
+}
+
+/// How the output of a tool call shows the file of one record. It changes
+/// only the output: each record is rendered and placed the same way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presentation {
+    /// As the output of a `_tools_results/` folder shows its files: their
+    /// whole text when it fits, else a preview of each. For the files of
+    /// [`project`], which the mount places as snapshots.
+    Auto,
+    /// The whole file, within the budget of the output.
+    Inline,
+    /// The path of the file and its preview, on one line.
+    Preview,
+    /// The path of the file, grouped by its top folder with a count.
+    Reference,
+}
+
+/// What the file of a record holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordRole {
+    /// What the tool returned.
+    Content,
+    /// What Stash wrote about the call, such as `call_metadata.json`. It is not
+    /// counted as content that the tool returned.
+    Metadata,
+}
+
+/// One record of an answer, rendered, as the mount places it.
+#[derive(Debug)]
+pub struct RenderedRecord {
+    pub entry: BackendEntry,
+    pub presentation: Presentation,
+    /// The mount places it as a snapshot, which no refresh fetches again
+    /// ([`FileProjection::snapshot`]).
+    pub snapshot: bool,
+    pub role: RecordRole,
+}
+
+impl CallFolder {
+    /// The files of `result`, an answer to `call`, each record rendered. The
+    /// output names the folder that holds them after the mount places them.
+    /// A record that cannot render
+    /// is an error, and so is an answer that has both [`Presentation::Auto`]
+    /// records, which only [`project`] makes, and records of the kind's own
+    /// layout.
+    pub(crate) fn of(call: &Invocation, result: InvokeResult) -> Result<CallFolder> {
+        let auto = |record: &ProjectedRecord| record.presentation == Presentation::Auto;
+        if result.records.iter().any(auto) && !result.records.iter().all(auto) {
+            return Err(BackendError::malformed(
+                "the answer has both generic files and records of the kind's own layout",
+            ));
+        }
+        let fetched_at = Timestamp(call.at);
+        let records = (result.records.iter())
+            .map(|record| {
+                let projection = record.projection.as_ref();
+                Ok(RenderedRecord {
+                    entry: entry(projection, fetched_at)?,
+                    presentation: record.presentation,
+                    snapshot: projection.snapshot(),
+                    role: record.role,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let summary = result.summary.unwrap_or_else(|| match &result.failure {
+            Some(CallFailure::Unanswered(error)) => summary::unanswered(&error.to_string()),
+            Some(CallFailure::Flagged(kind)) => summary::unanswered(kind.label()),
+            None => String::new(),
+        });
+        Ok(CallFolder {
+            records,
+            summary,
+            failure: result.failure,
+        })
+    }
 }
 
 /// Why a tool call failed.
@@ -96,10 +201,13 @@ impl CallFailure {
     }
 }
 
-/// The call folder of `result`: an answer, also one in which the tool says
-/// that it failed (`is_error`), or the error of a call that got no answer.
-/// Each gives a folder, so a failed call still shows why it failed.
-pub fn project(call: &ToolCall, result: &Result<ToolOutput>) -> CallFolder {
+/// The generic layout of a tool's answer, for a kind with no layout of its
+/// own: the files of the `_tools_results/` folder of `call`, each a
+/// [`Presentation::Auto`] record, with `call_metadata.json` as the
+/// [`RecordRole::Metadata`] one. It takes an answer, also one in which the
+/// tool says that it failed (`is_error`), or the error of a call that got no
+/// answer, so a failed call still shows why it failed.
+pub fn project(call: &Invocation, answer: &Result<ToolOutput>) -> InvokeResult {
     let dir = format!(
         "{RESULTS_FOLDER}/{}/{}",
         call.stem,
@@ -112,7 +220,7 @@ pub fn project(call: &ToolCall, result: &Result<ToolOutput>) -> CallFolder {
         "called_at".into(),
         serde_json::to_value(Timestamp(call.at)).unwrap_or_default(),
     );
-    let (files, summary, failure) = match result {
+    let (files, summary, failure) = match answer {
         Err(error) => {
             let reason = error.to_string();
             let summary = summary::unanswered(&reason);
@@ -130,19 +238,86 @@ pub fn project(call: &ToolCall, result: &Result<ToolOutput>) -> CallFolder {
         }
     };
     metadata.insert("is_error".into(), json!(failure.is_some()));
-    let mut all = vec![AdditionalFile {
-        path: format!("{dir}/{METADATA_FILE}"),
-        bytes: pretty(&Value::Object(metadata)),
-    }];
-    all.extend(files.into_iter().map(|file| AdditionalFile {
-        path: format!("{dir}/{}", file.path),
-        bytes: file.bytes,
+    let file = |path: String, bytes: Vec<u8>, role: RecordRole| ProjectedRecord {
+        projection: Box::new(ToolFile::new(path, bytes)),
+        presentation: Presentation::Auto,
+        role,
+    };
+    let mut records = vec![file(
+        format!("{dir}/{METADATA_FILE}"),
+        pretty(&Value::Object(metadata)),
+        RecordRole::Metadata,
+    )];
+    records.extend(files.into_iter().map(|written| {
+        file(
+            format!("{dir}/{}", written.path),
+            written.bytes,
+            RecordRole::Content,
+        )
     }));
-    CallFolder {
-        dir,
-        files: all,
-        summary,
+    InvokeResult {
+        records,
+        summary: Some(summary),
         failure,
+    }
+}
+
+/// The record type of the generic layout ([`project`]): one file of a
+/// `_tools_results/` folder, its bytes as they are at a path under the source
+/// root, as a snapshot that no refresh fetches again.
+#[derive(Serialize)]
+struct ToolFile {
+    path: String,
+    #[serde(skip)]
+    parsed: std::result::Result<BackendFilePath, PathError>,
+    #[serde(skip)]
+    bytes: Vec<u8>,
+}
+
+static TOOL_FILE: Templates = Templates::preview_only("");
+static SOURCE_ROOT: BackendDirPath = BackendDirPath::root();
+
+impl ToolFile {
+    fn new(path: String, bytes: Vec<u8>) -> Self {
+        ToolFile {
+            parsed: BackendFilePath::parse(&path),
+            path,
+            bytes,
+        }
+    }
+}
+
+impl FileProjection for ToolFile {
+    fn templates(&self) -> &'static Templates {
+        &TOOL_FILE
+    }
+
+    fn id(&self) -> &str {
+        &self.path
+    }
+
+    fn file_name(&self) -> Result<FileName> {
+        match &self.parsed {
+            Ok(path) => Ok(path.file_name().clone()),
+            Err(error) => Err(BackendError::malformed(format!(
+                "{:?} is not a file path: {error}",
+                self.path
+            ))),
+        }
+    }
+
+    fn dir(&self) -> &BackendDirPath {
+        self.parsed
+            .as_ref()
+            .map_or(&SOURCE_ROOT, BackendFilePath::parent)
+    }
+
+    fn body(&self) -> Body<'_> {
+        Body::Raw(&self.bytes)
+    }
+
+    fn snapshot(&self) -> bool {
+        true
     }
 }
 
@@ -539,24 +714,59 @@ mod tests {
 
     use std::time::Duration;
 
+    fn invocation(input: &Value) -> Invocation<'_> {
+        Invocation {
+            tool: "search_issues",
+            stem: "search_issues",
+            input,
+            at: at(),
+        }
+    }
+
     #[test]
     fn the_content_of_a_call_is_every_file_but_its_metadata() {
-        let file = |path: &str, bytes: &[u8]| AdditionalFile {
-            path: path.to_owned(),
-            bytes: bytes.to_vec(),
-        };
-        let folder = CallFolder {
-            dir: "_tools_results/t/1".to_owned(),
-            files: vec![
-                file("_tools_results/t/1/call_metadata.json", &[0; 100]),
-                file("_tools_results/t/1/content/1.txt", b"hello"),
-                file("_tools_results/t/1/content/structured.json", b"{}"),
-            ],
-            summary: String::new(),
-            failure: None,
-        };
+        let output = serde_json::from_value(json!({
+            "content": [text("hello")],
+            "structuredContent": { "n": 1 }
+        }))
+        .unwrap();
+        let input = json!({});
+        let call = invocation(&input);
 
-        assert_eq!(folder.content_bytes(), 7);
+        let result = project(&call, &Ok(output));
+
+        let roles: Vec<RecordRole> = result.records.iter().map(|record| record.role).collect();
+        assert_eq!(
+            roles,
+            [
+                RecordRole::Metadata,
+                RecordRole::Content,
+                RecordRole::Content
+            ]
+        );
+        assert!(result.records.iter().all(|record| {
+            record.presentation == Presentation::Auto && record.projection.snapshot()
+        }));
+        let folder = CallFolder::of(&call, result).unwrap();
+        assert!(folder.is_generic());
+        let structured = file(&folder, STRUCTURED_FILE).len();
+        assert_eq!(folder.content_bytes(), "hello".len() + structured);
+    }
+
+    #[test]
+    fn an_answer_with_generic_files_and_records_of_a_layout_is_an_error() {
+        let input = json!({});
+        let call = invocation(&input);
+        let mut result = project(&call, &Err(BackendError::malformed("x")));
+        result.records.push(ProjectedRecord {
+            projection: Box::new(ToolFile::new("team/a.md".into(), b"a".to_vec())),
+            presentation: Presentation::Inline,
+            role: RecordRole::Content,
+        });
+
+        let error = CallFolder::of(&call, result).unwrap_err();
+
+        assert!(error.to_string().contains("both generic files"), "{error}");
     }
 
     /// 2026-10-25T09:30:05Z.
@@ -565,13 +775,8 @@ mod tests {
     }
 
     fn folder(input: Value, result: Result<ToolOutput>) -> CallFolder {
-        let call = ToolCall {
-            tool: "search_issues",
-            stem: "search_issues",
-            input: &input,
-            at: at(),
-        };
-        project(&call, &result)
+        let call = invocation(&input);
+        CallFolder::of(&call, project(&call, &result)).unwrap()
     }
 
     fn answered(result: Value) -> CallFolder {
@@ -579,14 +784,18 @@ mod tests {
         folder(json!({}), Ok(output))
     }
 
+    /// The folder of the call: the folder of its `call_metadata.json`, its
+    /// first file.
+    fn dir(folder: &CallFolder) -> String {
+        folder.records[0].entry.path.parent().to_string()
+    }
+
     /// The paths of the folder's files, relative to the folder.
     fn paths(folder: &CallFolder) -> Vec<String> {
-        folder
-            .files
-            .iter()
-            .map(|file| {
-                file.path
-                    .strip_prefix(&format!("{}/", folder.dir))
+        (folder.records.iter())
+            .map(|record| {
+                let path = record.entry.path.to_string();
+                path.strip_prefix(&format!("{}/", dir(folder)))
                     .unwrap()
                     .to_string()
             })
@@ -594,13 +803,13 @@ mod tests {
     }
 
     fn file<'a>(folder: &'a CallFolder, path: &str) -> &'a [u8] {
-        let full = format!("{}/{path}", folder.dir);
-        &folder
-            .files
-            .iter()
-            .find(|file| file.path == full)
+        let full = format!("{}/{path}", dir(folder));
+        (folder.records.iter())
+            .find(|record| record.entry.path.to_string() == full)
+            .and_then(|record| record.entry.content.as_ref())
             .unwrap_or_else(|| panic!("no {path} in {:?}", paths(folder)))
             .bytes
+            .as_ref()
     }
 
     fn metadata(folder: &CallFolder) -> Value {
@@ -620,8 +829,8 @@ mod tests {
         );
         let other = folder(json!({ "a": 2 }), Err(BackendError::malformed("x")));
 
-        let (time, hash) = first
-            .dir
+        let first_dir = dir(&first);
+        let (time, hash) = first_dir
             .strip_prefix("_tools_results/search_issues/")
             .unwrap()
             .split_once('-')
@@ -629,8 +838,12 @@ mod tests {
         assert_eq!(time, "20261025T093005000Z");
         assert_eq!(hash.len(), 8);
         assert!(hash.chars().all(|c| c.is_ascii_hexdigit()), "{hash}");
-        assert_eq!(first.dir, reordered.dir, "the key order does not matter");
-        assert_ne!(first.dir, other.dir);
+        assert_eq!(
+            dir(&first),
+            dir(&reordered),
+            "the key order does not matter"
+        );
+        assert_ne!(dir(&first), dir(&other));
     }
 
     /// The message of each `WARN` event that `work` logs on this thread.

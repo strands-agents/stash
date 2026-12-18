@@ -16,7 +16,7 @@ use url::Url;
 
 use crate::error::{BackendError, Result};
 use crate::excerpt::{QueryTerms, excerpt};
-use crate::file_projection::{FileProjection, Templates, Timestamp};
+use crate::file_projection::{Body, FileProjection, Templates, Timestamp};
 use crate::types::{BackendEntry, Content};
 
 /// The extension of a dated name.
@@ -242,7 +242,8 @@ fn environment(templates: &'static Templates) -> Result<&'static Environment<'st
             if let Some(add) = templates.filters {
                 add(&mut env);
             }
-            for (name, source) in [("body", templates.body), ("preview", templates.preview)] {
+            let body = templates.body.map(|body| ("body", body));
+            for (name, source) in body.into_iter().chain([("preview", templates.preview)]) {
                 env.add_template(name, source)
                     .map_err(|error| template_error(name, &error))?;
             }
@@ -276,19 +277,38 @@ pub(crate) fn entry(record: &dyn FileProjection, fetched_at: Timestamp) -> Resul
     entry.updated_at = record.updated_at().map(|at| at.0);
     entry.key = record.note_key().map(Arc::from);
     let context = context(record, fetched_at);
-    let body = render(record, "body", &context)?;
-    entry.preview = Some(render(
-        record,
-        "preview",
-        &context! { body => &body, ..context },
-    )?);
-    Ok(entry.with_content(Content::new(body.into_bytes())))
+    let (bytes, body) = file_of(record, &context)?;
+    let preview = match &body {
+        Some(body) => render(record, "preview", &context! { body => body, ..context })?,
+        None => render(record, "preview", &context)?,
+    };
+    entry.preview = Some(preview);
+    Ok(entry.with_content(Content::new(bytes)))
 }
 
 /// The body of a whole record, as a fetch at `fetched_at` returned it.
 pub(crate) fn content(record: &dyn FileProjection, fetched_at: Timestamp) -> Result<Content> {
-    let body = render(record, "body", &context(record, fetched_at))?;
-    Ok(Content::new(body.into_bytes()))
+    let (bytes, _) = file_of(record, &context(record, fetched_at))?;
+    Ok(Content::new(bytes))
+}
+
+/// The bytes of the file of `record`, as its [`Body`] says, and the rendered
+/// text of a template body, which its preview can read. Each path that makes
+/// a file of a record takes this one decision.
+fn file_of(record: &dyn FileProjection, context: &Value) -> Result<(Vec<u8>, Option<String>)> {
+    match record.body() {
+        Body::Raw(bytes) => Ok((bytes.to_vec(), None)),
+        Body::Template if record.templates().body.is_none() => {
+            Err(BackendError::malformed(format!(
+                "record {}: its templates have no body template",
+                record.id()
+            )))
+        }
+        Body::Template => {
+            let body = render(record, "body", context)?;
+            Ok((body.clone().into_bytes(), Some(body)))
+        }
+    }
 }
 
 /// The record's fields, and the facts from its [`FileProjection`] methods and
@@ -420,6 +440,77 @@ mod tests {
         collision_name(&FileName::new(name).unwrap(), fragment)
             .unwrap()
             .to_string()
+    }
+
+    /// An object that is a file itself: a PNG, whose bytes are not text.
+    #[derive(serde::Serialize)]
+    struct Picture {
+        key: String,
+        #[serde(skip)]
+        bytes: Vec<u8>,
+    }
+
+    static PICTURE: Templates = Templates::preview_only("{{ key }} (image)");
+
+    impl FileProjection for Picture {
+        fn templates(&self) -> &'static Templates {
+            &PICTURE
+        }
+        fn id(&self) -> &str {
+            &self.key
+        }
+        fn file_name(&self) -> Result<FileName> {
+            Ok(FileName::new("arch.png").unwrap())
+        }
+        fn body(&self) -> Body<'_> {
+            Body::Raw(&self.bytes)
+        }
+    }
+
+    #[test]
+    fn a_raw_record_is_its_bytes_and_its_preview_still_comes_from_its_template() {
+        let picture = Picture {
+            key: "diagrams/arch.png".into(),
+            bytes: vec![0x89, b'P', b'N', b'G', 0xff, 0x00],
+        };
+        let at = Timestamp(SystemTime::UNIX_EPOCH);
+
+        let file = entry(&picture, at).unwrap();
+        let whole = content(&picture, at).unwrap();
+
+        assert_eq!(
+            &file.content.unwrap().bytes[..],
+            &[0x89, b'P', b'N', b'G', 0xff, 0x00],
+            "the bytes as the store keeps them, not text"
+        );
+        assert_eq!(&whole.bytes[..], &[0x89, b'P', b'N', b'G', 0xff, 0x00]);
+        assert_eq!(file.preview.as_deref(), Some("diagrams/arch.png (image)"));
+    }
+
+    /// A record that asks for its body template, which its templates lack.
+    #[derive(serde::Serialize)]
+    struct NoBody;
+
+    impl FileProjection for NoBody {
+        fn templates(&self) -> &'static Templates {
+            &PICTURE
+        }
+        fn id(&self) -> &str {
+            "no-body"
+        }
+        fn file_name(&self) -> Result<FileName> {
+            Ok(FileName::new("x.md").unwrap())
+        }
+    }
+
+    #[test]
+    fn a_template_body_with_no_body_template_is_an_error_and_not_an_empty_file() {
+        let at = Timestamp(SystemTime::UNIX_EPOCH);
+
+        let error = entry(&NoBody, at).err().unwrap();
+
+        assert!(error.to_string().contains("no body template"), "{error}");
+        assert!(content(&NoBody, at).is_err());
     }
 
     #[test]

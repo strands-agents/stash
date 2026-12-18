@@ -5,9 +5,9 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stash_backend::{
-    CapabilitySet, FileName, FileProjection, Invokes, QueryTerms, Result, Scored, SearchRequest,
-    Searches, SharedClients, Source, Templates, Tier, Timestamp, ToolDescriptor, ToolOutput,
-    content_id, dated_name, tier_of,
+    CapabilitySet, FileName, FileProjection, Invocation, InvokeResult, Invokes, QueryTerms, Result,
+    Scored, SearchRequest, Searches, SharedClients, Source, Templates, Tier, Timestamp,
+    ToolDescriptor, content_id, dated_name, project, tier_of,
 };
 
 use crate::target::{McpTarget, decode, text_only};
@@ -167,8 +167,11 @@ impl Invokes for KnowledgeBase {
         self.target.tools()
     }
 
-    async fn invoke(&self, tool: &str, input: &Value) -> Result<ToolOutput> {
-        self.target.invoke(tool, input).await
+    async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult> {
+        Ok(project(
+            call,
+            &self.target.invoke(call.tool, call.input).await,
+        ))
     }
 }
 
