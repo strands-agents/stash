@@ -7,10 +7,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde_json::Value;
 use stash_backend::{
-    BackendError, CapabilitySet, Endpoint, EndpointAuth, EnvValue, Headers, Invokes, McpClient,
-    NonBlank, Result, SharedClients, Source, ToolDescriptor, ToolOutput,
+    BackendError, CapabilitySet, Endpoint, EndpointAuth, EnvValue, Headers, Invocation,
+    InvokeResult, Invokes, McpClient, NonBlank, Result, SharedClients, Source, ToolDescriptor,
+    project,
 };
 
 stash_backend::source_config! {
@@ -168,8 +168,11 @@ impl Invokes for Mcp {
         self.tools.clone()
     }
 
-    async fn invoke(&self, tool: &str, input: &Value) -> Result<ToolOutput> {
-        self.client.tools_call_once(tool, tool, input.clone()).await
+    async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult> {
+        let answer = (self.client)
+            .tools_call_once(call.tool, call.tool, call.input.clone())
+            .await;
+        Ok(project(call, &answer))
     }
 }
 
@@ -409,12 +412,19 @@ mod tests {
         let source = Mcp::init(config, &SharedClients::default()).await.unwrap();
 
         let names: Vec<String> = source.tools().into_iter().map(|tool| tool.name).collect();
-        source
-            .invoke("t___Search", &json!({ "q": 1 }))
+        let input = json!({ "q": 1 });
+        let result = source
+            .invoke(&Invocation {
+                tool: "t___Search",
+                stem: "t___Search",
+                input: &input,
+                at: std::time::SystemTime::UNIX_EPOCH,
+            })
             .await
             .unwrap();
 
         assert_eq!(names, ["search_issues", "t___Search"]);
+        assert!(result.failure.is_none());
         let call = stub.calls().last().unwrap().json();
         assert_eq!(
             call["params"],

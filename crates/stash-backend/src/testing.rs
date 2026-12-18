@@ -675,6 +675,19 @@ pub fn render(record: &dyn FileProjection) -> Result<BackendEntry> {
     crate::render::entry(record, fetched_at())
 }
 
+/// A file of a `_tools_results/` folder, at `path` under the source root, as
+/// [`crate::project`] makes it: a snapshot that the output shows as
+/// [`crate::Presentation::Auto`].
+pub fn call_file(path: &str, bytes: &[u8], role: crate::RecordRole) -> crate::RenderedRecord {
+    crate::RenderedRecord {
+        entry: BackendEntry::new(path, BackendFilePath::parse(path).unwrap())
+            .with_content(Content::new(bytes.to_vec())),
+        presentation: crate::Presentation::Auto,
+        snapshot: true,
+        role,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

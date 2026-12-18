@@ -7,7 +7,8 @@ use std::time::{Instant, SystemTime};
 
 use serde_json::Value;
 use stash_backend::{CallFailure, CallFolder, Capability, shown};
-use stash_core::{CallWritten, Index, MountDir, SourceSpec};
+use stash_core::{CallOutcome, CallWritten, Index, MountDir, SourceSpec};
+use stash_path::{MountRoot, StashDirPath, StashFilePath};
 use tokio::sync::Mutex;
 
 use crate::control::{CallResult, ToolInfo};
@@ -123,11 +124,7 @@ pub(crate) async fn call(
             tracing::warn!("{root}: tool {tool} got no answer in {ms} ms: {error}");
         }
     }
-    let folder_dir = mount_point
-        .join(spec.root.to_string())
-        .join(&folder.dir)
-        .display()
-        .to_string();
+    let absolute = |dir: &str| mount_point.join(dir).display().to_string();
     let content = |result: &CallResult| Content {
         source: index,
         retrieved_bytes,
@@ -139,7 +136,7 @@ pub(crate) async fn call(
             Err(why) => {
                 let result = CallResult {
                     shown: String::new(),
-                    dir: folder_dir,
+                    dir: absolute(&spec.root.to_string()),
                     files: Vec::new(),
                     is_error: folder.is_error(),
                 }
@@ -150,12 +147,25 @@ pub(crate) async fn call(
                 });
             }
         };
-    let total = folder.files.len();
-    let missing = total - written.placed.len();
+    let shown_dir = display_dir(&spec.root, &written);
+    let total = folder.records.len();
+    let placed = written.placed().count();
+    let too_large = (written.outcomes.iter())
+        .filter(|outcome| **outcome == CallOutcome::TooLarge)
+        .count();
+    let folder_dir = absolute(&shown_dir.to_string());
+    let missing = total - placed;
     let result = CallResult {
-        shown: shown_of(&folder_dir, &folder, &written),
+        shown: shown_of(
+            &folder_dir,
+            mount_point,
+            &spec.root,
+            &shown_dir,
+            &folder,
+            &written,
+        ),
         dir: folder_dir,
-        files: (written.placed.iter())
+        files: (written.placed())
             .map(|path| mount_point.join(path.to_string()).display().to_string())
             .collect(),
         is_error: folder.is_error(),
@@ -163,7 +173,7 @@ pub(crate) async fn call(
     // A file that is too large is not saved, and the preview of it is all
     // that the agent gets; a file that is missing for another reason is a
     // failed write.
-    let result = if missing == written.too_large.len() {
+    let result = if missing == too_large {
         result
     } else {
         result.unwritten(&format!("{missing} of {total} files could not be placed"))
@@ -174,26 +184,94 @@ pub(crate) async fn call(
     })
 }
 
-/// What `tool call` prints of `folder`, whose files `written` placed.
-fn shown_of(dir: &str, folder: &CallFolder, written: &CallWritten) -> String {
-    let prefix = format!("{}/", folder.dir);
-    let files: Vec<(&str, &[u8])> = folder
-        .files
-        .iter()
-        .map(|file| {
-            let name = file.path.strip_prefix(&prefix).unwrap_or(&file.path);
-            (name, file.bytes.as_slice())
+/// The folder that the output of a call names: the deepest one that holds
+/// each file that the mount placed, or the source root when it placed none.
+fn display_dir(root: &MountRoot, written: &CallWritten) -> StashDirPath {
+    deepest_common(written.placed().map(StashFilePath::parent))
+        .unwrap_or_else(|| root.path().clone())
+}
+
+/// The path of `path` in `dir`, by its names; `None` when `dir` does not hold
+/// it.
+fn relative(dir: &StashDirPath, path: &StashFilePath) -> Option<String> {
+    let rest = path.parent().strip_prefix(dir)?;
+    Some(if rest.is_root() {
+        path.file_name().to_string()
+    } else {
+        format!("{rest}/{}", path.file_name())
+    })
+}
+
+/// What `tool call` prints of `folder`, whose records `written` placed: each
+/// file by its path in `dir`, or by its absolute path when `dir` does not hold
+/// it. A file too large to save shows by the path where it would be, and a
+/// file that the mount did not place for another reason does not show.
+fn shown_of(
+    folder_dir: &str,
+    mount_point: &Path,
+    root: &MountRoot,
+    dir: &StashDirPath,
+    folder: &CallFolder,
+    written: &CallWritten,
+) -> String {
+    let name = |path: &StashFilePath| {
+        relative(dir, path)
+            .unwrap_or_else(|| mount_point.join(path.to_string()).display().to_string())
+    };
+    // An outcome for each record, so a record with none counts as one that
+    // the mount did not place.
+    let outcome = |n: usize| written.outcomes.get(n).unwrap_or(&CallOutcome::NotPlaced);
+    let mut named = Vec::new();
+    for (n, record) in folder.records.iter().enumerate() {
+        match outcome(n) {
+            CallOutcome::Placed(path) => named.push((n, name(path), false)),
+            CallOutcome::TooLarge => {
+                named.push((n, name(&root.join_file(&record.entry.path)), true));
+            }
+            CallOutcome::NotPlaced => {}
+        }
+    }
+    let files: Vec<shown::ShownFile> = (named.iter())
+        .filter_map(|(n, name, _)| {
+            let record = folder.records.get(*n)?;
+            Some(shown::ShownFile {
+                name,
+                bytes: (record.entry.content.as_ref())
+                    .map_or(&[][..], |content| &content.bytes[..]),
+                presentation: record.presentation,
+                preview: record.entry.preview.as_deref().unwrap_or_default(),
+                role: record.role,
+            })
         })
         .collect();
-    let lost: Vec<String> = written.too_large.iter().map(ToString::to_string).collect();
-    let lost: Vec<&str> = (lost.iter())
-        .map(|path| path.strip_prefix(&prefix).unwrap_or(path))
+    let lost: Vec<&str> = (named.iter())
+        .filter(|(_, _, too_large)| *too_large)
+        .map(|(_, name, _)| name.as_str())
         .collect();
     let unsaved = shown::Unsaved {
         names: &lost,
         max_file_bytes: written.max_file_bytes,
     };
-    shown::call_output_unsaved(dir, &files, &folder.summary, folder.is_error(), unsaved)
+    shown::call_output_unsaved(
+        folder_dir,
+        &files,
+        &folder.summary,
+        folder.is_error(),
+        unsaved,
+    )
+}
+
+/// The deepest folder that holds each of `dirs`, by their names; `None` for no
+/// folder.
+fn deepest_common<'a>(mut dirs: impl Iterator<Item = &'a StashDirPath>) -> Option<StashDirPath> {
+    let first = dirs.next()?.names();
+    let depth = dirs.fold(first.len(), |depth, dir| {
+        (first.iter().zip(dir.names()))
+            .take(depth)
+            .take_while(|(a, b)| a == b)
+            .count()
+    });
+    Some(StashDirPath::from_names(first.iter().take(depth).cloned()))
 }
 
 /// The source named `name`. A source that the mount does not serve, because
@@ -220,9 +298,10 @@ mod tests {
     use std::sync::Arc;
 
     use serde_json::json;
+    use stash_backend::testing::call_file;
     use stash_backend::{
-        AdditionalFile, AnySource, BackendError, BackendErrorKind, CallFolder, HydrationPlan,
-        ToolEntry,
+        AnySource, BackendEntry, BackendError, BackendErrorKind, BackendFilePath, CallFolder,
+        Content, HydrationPlan, Presentation, RecordRole, RenderedRecord, ToolEntry,
     };
     use stash_core::testing::Served;
     use stash_path::{MountRoot, PathSegment, StashDirPath};
@@ -264,51 +343,17 @@ mod tests {
             input: &Value,
             _at: SystemTime,
         ) -> stash_backend::Result<CallFolder> {
-            if tool == "escape" {
-                return Ok(CallFolder {
-                    dir: "_tools_results/escape/1".into(),
-                    files: vec![AdditionalFile {
-                        path: "../outside".into(),
-                        bytes: Vec::new(),
-                    }],
-                    summary: "done".into(),
-                    failure: None,
-                });
-            }
-            if tool == "fails" {
-                return Ok(CallFolder {
-                    dir: "_tools_results/fails/1".into(),
-                    files: Vec::new(),
-                    summary: "error: the tool failed".into(),
-                    failure: Some(CallFailure::Flagged(BackendErrorKind::Other)),
-                });
-            }
-            if tool == "times_out" {
-                return Ok(CallFolder {
-                    dir: "_tools_results/times_out/1".into(),
-                    files: Vec::new(),
-                    summary: "error: timed out".into(),
-                    failure: Some(CallFailure::Unanswered(no_answer())),
-                });
+            if let Some(folder) = no_content(tool) {
+                return Ok(folder);
             }
             if tool == "partial" {
                 let dir = "_tools_results/partial/1".to_string();
                 return Ok(CallFolder {
-                    files: vec![
-                        AdditionalFile {
-                            path: format!("{dir}/call_metadata.json"),
-                            bytes: br#"{"content":[{"type":"text"}]}"#.to_vec(),
-                        },
-                        AdditionalFile {
-                            path: format!("{dir}/content/1.txt"),
-                            bytes: b"found 3 issues".to_vec(),
-                        },
-                        AdditionalFile {
-                            path: "../outside".into(),
-                            bytes: Vec::new(),
-                        },
+                    records: vec![
+                        metadata(&dir, br#"{"content":[{"type":"text"}]}"#),
+                        content(&dir, "content/1.txt", b"found 3 issues"),
+                        unplaced(),
                     ],
-                    dir,
                     summary: "found 3 issues".to_string(),
                     failure: None,
                 });
@@ -316,17 +361,10 @@ mod tests {
             if tool == "text" {
                 let dir = "_tools_results/text/1".to_string();
                 return Ok(CallFolder {
-                    files: vec![
-                        AdditionalFile {
-                            path: format!("{dir}/call_metadata.json"),
-                            bytes: br#"{"content":[{"type":"text"}]}"#.to_vec(),
-                        },
-                        AdditionalFile {
-                            path: format!("{dir}/content/1.txt"),
-                            bytes: b"found 3 issues: #7, #8, #9".to_vec(),
-                        },
+                    records: vec![
+                        metadata(&dir, br#"{"content":[{"type":"text"}]}"#),
+                        content(&dir, "content/1.txt", b"found 3 issues: #7, #8, #9"),
                     ],
-                    dir,
                     summary: "found 3 issues: #7, #8, #9".to_string(),
                     failure: None,
                 });
@@ -336,11 +374,11 @@ mod tests {
             }
             if tool == "big_and_escape" {
                 let mut folder = big();
-                folder.files.push(AdditionalFile {
-                    path: "../outside".into(),
-                    bytes: Vec::new(),
-                });
+                folder.records.push(unplaced());
                 return Ok(folder);
+            }
+            if tool == "own_layout" {
+                return Ok(own_layout_folder());
             }
             if tool != "search" {
                 return Err(
@@ -349,21 +387,36 @@ mod tests {
             }
             let dir = "_tools_results/search/1".to_string();
             Ok(CallFolder {
-                files: vec![
-                    AdditionalFile {
-                        path: format!("{dir}/call_metadata.json"),
-                        bytes: input.to_string().into_bytes(),
-                    },
-                    AdditionalFile {
-                        path: format!("{dir}/content/1.txt"),
-                        bytes: b"found 3".to_vec(),
-                    },
+                records: vec![
+                    metadata(&dir, input.to_string().as_bytes()),
+                    content(&dir, "content/1.txt", b"found 3"),
                 ],
-                dir,
                 summary: "found 3".to_string(),
                 failure: None,
             })
         }
+    }
+
+    /// The `call_metadata.json` of the folder `dir`.
+    fn metadata(dir: &str, bytes: &[u8]) -> RenderedRecord {
+        call_file(
+            &format!("{dir}/call_metadata.json"),
+            bytes,
+            RecordRole::Metadata,
+        )
+    }
+
+    /// The file `name` of the folder `dir`.
+    fn content(dir: &str, name: &str, bytes: &[u8]) -> RenderedRecord {
+        call_file(&format!("{dir}/{name}"), bytes, RecordRole::Content)
+    }
+
+    /// A file that the mount does not place: a record with no content.
+    fn unplaced() -> RenderedRecord {
+        let mut record = call_file("unplaced.txt", b"", RecordRole::Content);
+        record.entry.content = None;
+        record.snapshot = false;
+        record
     }
 
     /// The error of the call of `times_out`, which got no answer. It is longer
@@ -382,18 +435,68 @@ mod tests {
             .map(|n| format!("line {n} of the result\n"))
             .collect();
         CallFolder {
-            files: vec![
-                AdditionalFile {
-                    path: format!("{dir}/call_metadata.json"),
-                    bytes: br#"{"content":[{"type":"text"}]}"#.to_vec(),
-                },
-                AdditionalFile {
-                    path: format!("{dir}/content/1.txt"),
-                    bytes: text.into_bytes(),
-                },
+            records: vec![
+                metadata(&dir, br#"{"content":[{"type":"text"}]}"#),
+                content(&dir, "content/1.txt", text.as_bytes()),
             ],
-            dir,
             summary: "line 1 of the result".to_string(),
+            failure: None,
+        }
+    }
+
+    /// The result of a tool whose call writes no content: one whose file the
+    /// mount does not place, one that the tool flags as failed, and one that
+    /// gets no answer.
+    fn no_content(tool: &str) -> Option<CallFolder> {
+        Some(match tool {
+            "escape" => CallFolder {
+                records: vec![unplaced()],
+                summary: "done".into(),
+                failure: None,
+            },
+            "fails" => CallFolder {
+                records: Vec::new(),
+                summary: "error: the tool failed".into(),
+                failure: Some(CallFailure::Flagged(BackendErrorKind::Other)),
+            },
+            "times_out" => CallFolder {
+                records: Vec::new(),
+                summary: "error: timed out".into(),
+                failure: Some(CallFailure::Unanswered(no_answer())),
+            },
+            _ => return None,
+        })
+    }
+
+    /// A result in the kind's own layout, which prints only its page.
+    fn own_layout_folder() -> CallFolder {
+        let record = |id: &str, path: &str, bytes: &[u8], presentation: Presentation| {
+            let mut entry = BackendEntry::new(id, BackendFilePath::parse(path).unwrap())
+                .with_content(Content::new(bytes.to_vec()));
+            entry.preview = Some("the node".to_string());
+            RenderedRecord {
+                entry,
+                presentation,
+                snapshot: false,
+                role: RecordRole::Content,
+            }
+        };
+        CallFolder {
+            records: vec![
+                record(
+                    "page",
+                    "graph/search/page.md",
+                    b"# the page",
+                    Presentation::Inline,
+                ),
+                record(
+                    "node-a",
+                    "graph/nodes/a.md",
+                    b"# the node",
+                    Presentation::Reference,
+                ),
+            ],
+            summary: "done".to_string(),
             failure: None,
         }
     }
@@ -554,6 +657,33 @@ mod tests {
             called.content.surfaced_bytes,
             called.result.shown.len() as u64
         );
+    }
+
+    #[tokio::test]
+    async fn a_laid_out_result_prints_only_its_inline_files_and_writes_each_file() {
+        let served = served().await;
+
+        let called = call(
+            &served.sources,
+            &served.files,
+            &served.dir,
+            "team",
+            "issues",
+            "own_layout",
+            &json!({}),
+        )
+        .await
+        .unwrap();
+
+        let shown = &called.result.shown;
+        assert!(shown.contains("# the page"), "{shown}");
+        assert!(!shown.contains("# the node"), "{shown}");
+        assert!(shown.contains("  search/page.md  nodes/a.md\n"), "{shown}");
+        assert!(
+            !shown.contains("the node"),
+            "no preview prints next to a page: {shown}"
+        );
+        assert_eq!(called.result.files.len(), 2, "{:?}", called.result.files);
     }
 
     #[tokio::test]
@@ -875,5 +1005,74 @@ mod tests {
             "a call that ran and failed ends with the kind of its failure; a refused call \
              keeps the kind of its error"
         );
+    }
+
+    /// The folder and the names that the output of a call shows when the
+    /// mount placed its records at `placed`, under the source `memory`.
+    fn shown_at(placed: &[&str]) -> (String, Vec<String>) {
+        let root = MountRoot::from_segment(PathSegment::new("memory").unwrap());
+        let written = CallWritten {
+            outcomes: (placed.iter())
+                .map(|path| CallOutcome::Placed(StashFilePath::parse(path).unwrap()))
+                .collect(),
+            max_file_bytes: 1024,
+        };
+        let dir = display_dir(&root, &written);
+        let names = (written.placed())
+            .map(|path| {
+                let name = relative(&dir, path).expect("the folder holds each placed file");
+                let joined = if dir.is_root() {
+                    name.clone()
+                } else {
+                    format!("{dir}/{name}")
+                };
+                assert_eq!(
+                    joined,
+                    path.to_string(),
+                    "the folder and the name give the path"
+                );
+                name
+            })
+            .collect();
+        (dir.to_string(), names)
+    }
+
+    #[test]
+    fn the_folder_of_a_call_is_the_deepest_one_that_holds_each_placed_file() {
+        assert_eq!(
+            shown_at(&["memory/notes.md"]),
+            ("memory".into(), vec!["notes.md".into()])
+        );
+        assert_eq!(
+            shown_at(&["memory/team/a.md", "memory/team/b.md"]),
+            ("memory/team".into(), vec!["a.md".into(), "b.md".into()])
+        );
+        assert_eq!(
+            shown_at(&["memory/team/a.md", "memory/notes.md"]),
+            ("memory".into(), vec!["team/a.md".into(), "notes.md".into()])
+        );
+        assert_eq!(
+            shown_at(&["memory/team/a.md", "memory/team-old/b.md"]),
+            (
+                "memory".into(),
+                vec!["team/a.md".into(), "team-old/b.md".into()]
+            ),
+            "by names, not by a prefix of the text"
+        );
+        assert_eq!(
+            shown_at(&[]),
+            ("memory".into(), vec![]),
+            "no file: the source root"
+        );
+    }
+
+    #[test]
+    fn a_record_that_keeps_its_older_path_shows_under_the_folder_where_it_is() {
+        // The kind asked for `asked/for.md`, and the index kept the path of
+        // the record that it already holds.
+        let (dir, names) = shown_at(&["memory/notes.md"]);
+
+        assert_eq!(dir, "memory");
+        assert_eq!(names, ["notes.md"]);
     }
 }

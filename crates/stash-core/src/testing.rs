@@ -179,7 +179,7 @@ impl Served {
     ) -> Result<Vec<StashFilePath>, String> {
         crate::write_call_result(&self.sources, &self.files, &self.dir, root, &folder)
             .await
-            .map(|written| written.placed)
+            .map(|written| written.placed().cloned().collect())
     }
 
     /// The root of the source that holds `scope`, and the scope inside it.

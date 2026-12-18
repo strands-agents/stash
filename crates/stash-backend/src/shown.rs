@@ -14,9 +14,11 @@ use std::borrow::Cow;
 
 use segments::Part;
 
-use crate::tool_result::METADATA_FILE;
+use crate::tool_result::{Presentation, RecordRole};
 
-/// The most characters of a result's text that `tool call` prints.
+/// The most characters of a tool call's result that `stash tool call` prints:
+/// the text of its files, and for a call in the kind's own layout, the text of
+/// its inline files and its folder lines together.
 pub const INLINE_LIMIT: usize = 20_000;
 
 /// The most characters of one file of a long result that print whole.
@@ -49,7 +51,7 @@ pub fn error(text: &str) -> String {
 /// What `tool call` prints of a result, which the daemon counts as
 /// `stash.content.surfaced`. `dir` is the absolute path of the call folder,
 /// which the folder lines and the line of a file that is not text name.
-/// `files` are the files of the folder, by their path in it
+/// `files` are the files of the call, by their path in its folder
 /// (`call_metadata.json`, `content/1.txt`), in folder order. `summary` is the
 /// result's one-line summary ([`summary::of`]).
 ///
@@ -63,8 +65,35 @@ pub fn error(text: &str) -> String {
 /// else each small file whole and a preview of each other one. A file that is
 /// not text shows as one line with its size and path. Then a line for each JSON
 /// answer that has more pages.
-pub fn call_output(dir: &str, files: &[(&str, &[u8])], summary: &str, is_error: bool) -> String {
+pub fn call_output(dir: &str, files: &[ShownFile], summary: &str, is_error: bool) -> String {
     call_output_unsaved(dir, files, summary, is_error, Unsaved::default())
+}
+
+/// One file of a tool call, as its output shows it.
+#[derive(Clone, Copy, Debug)]
+pub struct ShownFile<'a> {
+    /// Its path in the folder of the call, such as `content/1.txt`, or its
+    /// absolute path when that folder does not hold it.
+    pub name: &'a str,
+    pub bytes: &'a [u8],
+    pub presentation: Presentation,
+    /// The preview of its record, which a [`Presentation::Preview`] file
+    /// prints.
+    pub preview: &'a str,
+    pub role: RecordRole,
+}
+
+impl<'a> ShownFile<'a> {
+    /// A file of a `_tools_results/` folder ([`Presentation::Auto`]).
+    pub fn generic(name: &'a str, bytes: &'a [u8], role: RecordRole) -> Self {
+        ShownFile {
+            name,
+            bytes,
+            presentation: Presentation::Auto,
+            preview: "",
+            role,
+        }
+    }
 }
 
 /// The files of a result that the mount did not save, by their name in the
@@ -78,53 +107,109 @@ pub struct Unsaved<'a> {
 
 /// [`call_output`] of a result whose `unsaved` files are not on disk: the
 /// folder lines leave them out, a line for each says why, and no note tells
-/// the agent to read one.
+/// the agent to read one. A call whose files are not all
+/// [`Presentation::Auto`] prints each file as its presentation says: whole,
+/// as a line of its name and preview, or by its name.
 pub fn call_output_unsaved(
     dir: &str,
-    files: &[(&str, &[u8])],
+    files: &[ShownFile],
     summary: &str,
     is_error: bool,
     unsaved: Unsaved,
 ) -> String {
     // A result that no file holds has no folder to open.
     let has_files = !files.is_empty();
-    let listing = format!(
-        "  {dir}/\n  {}\n",
-        files
+    let generic = files
+        .iter()
+        .all(|file| file.presentation == Presentation::Auto);
+    let (printed, not_printed) = split_printed(files, generic);
+    let some_not_printed = !not_printed.is_empty();
+    let lead = opening_line(summary, is_error, &printed) + &unsaved_lines(files, unsaved);
+    let content = printed_content(dir, &printed, unsaved.names);
+    // A call in the kind's own layout prints within one budget: the lead, the
+    // note of a partial view, and the text of its inline files take what they
+    // need first, and the lines that name the folder and its other files take
+    // the rest.
+    let folder_lines = if generic {
+        generic_folder_lines(dir, files, &not_printed, unsaved.names)
+    } else {
+        let used = [&lead, &content.header, &content.body]
             .iter()
-            .map(|(name, _)| *name)
-            .filter(|name| !unsaved.names.contains(name))
-            .collect::<Vec<_>>()
-            .join("  ")
-    );
-    let files: Vec<&(&str, &[u8])> = files
-        .iter()
-        .filter(|(name, _)| *name != METADATA_FILE)
-        .collect();
-    let mut lead = String::new();
-    if files.is_empty() || summary.starts_with(summary::POSSIBLE_ERROR) {
-        lead.push_str(summary);
-        lead.push('\n');
+            .map(|text| text.chars().count())
+            .sum::<usize>();
+        let left = INLINE_LIMIT.saturating_sub(used);
+        layout_folder_lines(dir, files, unsaved.names, left)
+    };
+    let needs_folder = has_files
+        && (printed.is_empty()
+            || is_error
+            || printed.len() > 1
+            || content.not_text
+            || some_not_printed
+            || !content.header.is_empty());
+    let mut out = String::new();
+    if needs_folder {
+        out.push_str(&folder_lines);
+    }
+    out.push_str(&lead);
+    out.push_str(&content.header);
+    out.push_str(&content.body);
+    out.push_str(&content.paging);
+    out
+}
+
+/// The first line of a call: `summary` for a call that prints no file or for
+/// JSON that reports a failure, or [`FAILED`] for a failure that the tool
+/// flagged, whose files tell why; else nothing.
+fn opening_line(summary: &str, is_error: bool, printed: &[(&str, &[u8])]) -> String {
+    if printed.is_empty() || summary.starts_with(summary::POSSIBLE_ERROR) {
+        format!("{summary}\n")
     } else if is_error {
-        lead.push_str(FAILED);
-        lead.push('\n');
+        format!("{FAILED}\n")
+    } else {
+        String::new()
     }
-    for (name, bytes) in files
-        .iter()
-        .filter(|(name, _)| unsaved.names.contains(name))
-    {
-        lead.push_str(&format!(
-            "error: {name} ({}) is larger than {} (25% of cache_max_bytes), so it was not saved\n",
-            size(bytes.len()),
-            size(unsaved.max_file_bytes)
-        ));
-    }
-    let names: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
+}
+
+/// One line for each content file that the mount did not save, whatever its
+/// presentation.
+fn unsaved_lines(files: &[ShownFile], unsaved: Unsaved) -> String {
+    (files.iter())
+        .filter(|file| file.role == RecordRole::Content && unsaved.names.contains(&file.name))
+        .map(|file| {
+            format!(
+                "error: {} ({}) is larger than {} (25% of cache_max_bytes), so it was not saved\n",
+                file.name,
+                size(file.bytes.len()),
+                size(unsaved.max_file_bytes)
+            )
+        })
+        .collect()
+}
+
+/// What a call prints of the text of its printed files ([`printed_content`]).
+struct PrintedContent {
+    /// The note of a partial view, or empty.
+    header: String,
+    body: String,
+    /// One line for each JSON answer that has more pages.
+    paging: String,
+    /// A file is not text, so it prints as one line with its path.
+    not_text: bool,
+}
+
+/// The text of each of `printed`, with base64 data as a note and JSON in its
+/// shorter view, each file under its name when there are several. When that
+/// passes [`INLINE_LIMIT`], each small file whole and a preview of each other
+/// one, under a note of the partial view. A file that is not text prints as
+/// one line with its size and path, under `dir`, unless it is `unsaved`.
+fn printed_content(dir: &str, printed: &[(&str, &[u8])], unsaved: &[&str]) -> PrintedContent {
+    let names: Vec<&str> = printed.iter().map(|(name, _)| *name).collect();
     let mut not_text = false;
-    let wholes: Vec<Cow<str>> = files
+    let wholes: Vec<Cow<str>> = printed
         .iter()
         .map(|(name, bytes)| {
-            let (text, is_text) = text_of(dir, name, bytes, !unsaved.names.contains(name));
+            let (text, is_text) = text_of(dir, name, bytes, !unsaved.contains(name));
             not_text |= !is_text;
             text
         })
@@ -167,19 +252,163 @@ pub fn call_output_unsaved(
     if body.chars().count() > INLINE_LIMIT {
         let (cut, notes) = previews(&names, &texts, &wholes, &parts);
         body = cut;
-        header = partial_header(&notes, unsaved.names);
+        header = partial_header(&notes, unsaved);
     }
-    let needs_folder = has_files
-        && (files.is_empty() || is_error || names.len() > 1 || not_text || !header.is_empty());
-    let mut out = String::new();
-    if needs_folder {
-        out.push_str(&listing);
+    PrintedContent {
+        header,
+        body,
+        paging: paging_lines(&whole_parts),
+        not_text,
     }
-    out.push_str(&lead);
-    out.push_str(&header);
-    out.push_str(&body);
-    out.push_str(&paging_lines(&whole_parts));
+}
+
+/// The files whose text a call prints: each [`RecordRole::Content`] file of a
+/// `generic` call, or each [`Presentation::Inline`] one of another call; and
+/// the names of the content files that this leaves out.
+fn split_printed<'a>(
+    files: &[ShownFile<'a>],
+    generic: bool,
+) -> (Vec<(&'a str, &'a [u8])>, Vec<&'a str>) {
+    let content = files.iter().filter(|file| file.role == RecordRole::Content);
+    let prints = |file: &&ShownFile| generic || file.presentation == Presentation::Inline;
+    let printed = (content.clone().filter(prints))
+        .map(|file| (file.name, file.bytes))
+        .collect();
+    let not_printed = content
+        .filter(|file| !prints(file))
+        .map(|file| file.name)
+        .collect();
+    (printed, not_printed)
+}
+
+/// The lines above the text of a call in the kind's own layout, in this order:
+///
+/// 1. the folder;
+/// 2. one line with the name of each inline and reference file;
+/// 3. one line for each preview file: its name and its preview, cut to
+///    [`OVERFLOW_LINE_CHARS`].
+///
+/// They fit in `budget`, what the lead, the note of a partial view, and the
+/// inline text leave of [`INLINE_LIMIT`]. When
+/// the names do not fit, the reference files in a folder show as a count, such
+/// as `nodes/ (50 files)`. When the preview lines do not fit, the rest show as
+/// one line that counts them by folder.
+fn layout_folder_lines(dir: &str, files: &[ShownFile], unsaved: &[&str], budget: usize) -> String {
+    let saved = |file: &&ShownFile| !unsaved.contains(&file.name);
+    let listed: Vec<&str> = (files.iter().filter(saved))
+        .filter(|file| file.presentation != Presentation::Preview)
+        .map(|file| file.name)
+        .collect();
+    let foldable: Vec<&str> = (files.iter())
+        .filter(|file| file.presentation == Presentation::Reference)
+        .map(|file| file.name)
+        .collect();
+    let mut names = names_line(&listed, &[]);
+    if names.chars().count() > budget {
+        names = names_line(&listed, &foldable);
+    }
+    let mut out = format!("  {dir}/\n");
+    if !listed.is_empty() {
+        out.push_str(&format!("  {names}\n"));
+    }
+    let mut spent = out.chars().count();
+    let mut left_out: Vec<&str> = Vec::new();
+    let previews = (files.iter().filter(saved))
+        .filter(|file| file.presentation == Presentation::Preview)
+        .map(|file| (file.name, file.preview));
+    for (name, preview) in previews {
+        let preview = preview.split_whitespace().collect::<Vec<_>>().join(" ");
+        let line = match preview.is_empty() {
+            true => format!("  {name}\n"),
+            false => format!("  {name}  {}\n", cut(&preview, OVERFLOW_LINE_CHARS)),
+        };
+        spent += line.chars().count();
+        if !left_out.is_empty() || spent > budget {
+            left_out.push(name);
+            continue;
+        }
+        out.push_str(&line);
+    }
+    if !left_out.is_empty() {
+        out.push_str(&format!(
+            "  {} more files, not shown here, are in: {}\n",
+            left_out.len(),
+            counts_by_folder(&left_out).join("  ")
+        ));
+    }
     out
+}
+
+/// Each top folder of `names` with its count, such as `issues/ (412 files)`,
+/// and the count of the names in no folder.
+fn counts_by_folder(names: &[&str]) -> Vec<String> {
+    let (folders, loose) = count_by_top_folder(names.iter().copied());
+    let mut groups: Vec<String> = (folders.into_iter())
+        .map(|(folder, count)| folder_count(folder, count))
+        .collect();
+    if !loose.is_empty() {
+        groups.push(folder_count(".", loose.len()));
+    }
+    groups
+}
+
+/// The top folder of each of `names` that is in a folder, with its count, in
+/// the order of its first name; and the names in no folder.
+fn count_by_top_folder<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+) -> (Vec<(&'a str, usize)>, Vec<&'a str>) {
+    let mut folders: Vec<(&str, usize)> = Vec::new();
+    let mut loose = Vec::new();
+    for name in names {
+        let Some((top, _)) = name.split_once('/') else {
+            loose.push(name);
+            continue;
+        };
+        match folders.iter_mut().find(|(folder, _)| *folder == top) {
+            Some((_, count)) => *count += 1,
+            None => folders.push((top, 1)),
+        }
+    }
+    (folders, loose)
+}
+
+/// A top folder and its count, such as `nodes/ (50 files)`.
+fn folder_count(folder: &str, count: usize) -> String {
+    match count {
+        1 => format!("{folder}/ (1 file)"),
+        n => format!("{folder}/ ({n} files)"),
+    }
+}
+
+/// The folder lines: the folder, then the name of each file that is on disk.
+/// The files that do not print show as their top folder, once, with its
+/// count, such as `nodes/ (50 files)`: a call can write many files, and each
+/// name stays in the context of the agent.
+fn generic_folder_lines(
+    dir: &str,
+    files: &[ShownFile],
+    left_out: &[&str],
+    unsaved: &[&str],
+) -> String {
+    let names: Vec<&str> = (files.iter())
+        .map(|file| file.name)
+        .filter(|name| !unsaved.contains(name))
+        .collect();
+    format!("  {dir}/\n  {}\n", names_line(&names, left_out))
+}
+
+/// `names` on one line, each by its name, except that each of `foldable`
+/// shows only in the count of its top folder, after the names, and one in no
+/// folder in the count of `./`.
+fn names_line(names: &[&str], foldable: &[&str]) -> String {
+    let folds = |name: &&str| foldable.contains(name);
+    let folded: Vec<&str> = names.iter().copied().filter(folds).collect();
+    let mut line: Vec<String> = (names.iter())
+        .filter(|name| !folds(name))
+        .map(|name| (*name).to_string())
+        .collect();
+    line.extend(counts_by_folder(&folded));
+    line.join("  ")
 }
 
 /// One line for each JSON answer of `parts` that has more pages.

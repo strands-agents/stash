@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use stash_backend::{
-    AnySource, BackendEntry, BackendError, BackendFilePath, CallFolder, Capability, Content,
-    Cursor, HydrationPlan, ListRequest, Scored, SearchRequest,
+    AnySource, BackendEntry, BackendError, Capability, Content, Cursor, HydrationPlan, ListRequest,
+    Scored, SearchRequest,
 };
 use stash_path::{BackendScope, MountRoot, StashScope};
 
@@ -234,23 +234,4 @@ fn nest_ignoring_case(a: &MountRoot, b: &MountRoot) -> bool {
         .iter()
         .zip(b.names())
         .all(|(a, b)| a.as_str().eq_ignore_ascii_case(b.as_str()))
-}
-
-/// The files of a tool call's folder, with paths relative to the source at
-/// `root`. A file whose path does not parse is skipped with a warning.
-pub(crate) fn folder_files(
-    root: &MountRoot,
-    folder: &CallFolder,
-) -> Vec<(BackendFilePath, Arc<[u8]>)> {
-    folder
-        .files
-        .iter()
-        .filter_map(|file| match BackendFilePath::parse(&file.path) {
-            Ok(path) => Some((path, Arc::from(file.bytes.as_slice()))),
-            Err(_) => {
-                tracing::warn!("{root}: not placing {:?}: not a file path", file.path);
-                None
-            }
-        })
-        .collect()
 }

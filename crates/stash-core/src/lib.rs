@@ -36,7 +36,9 @@ pub use read_detection::{
 };
 pub use search::{SearchError, SearchResult, Searched, search};
 pub use sources::{SourceSpec, route};
-pub use write::{CallWritten, compact, now, prune, put_virtual, refresh, write, write_call_result};
+pub use write::{
+    CallOutcome, CallWritten, compact, now, prune, put_virtual, refresh, write, write_call_result,
+};
 
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

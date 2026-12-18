@@ -16,7 +16,7 @@ use crate::observe;
 use crate::render;
 use crate::retry::RetryPolicy;
 use crate::source::{SharedClients, Source};
-use crate::tool_result::{CallFolder, ToolCall, project};
+use crate::tool_result::{CallFolder, Invocation, project};
 use crate::tools::{ToolEntry, named};
 use crate::types::{BackendEntry, BackendId, Content, ListRequest, Page, Scored, SearchRequest};
 
@@ -323,7 +323,13 @@ impl<S: Source> AnySource for Mounted<S> {
                     BackendError::unsupported().with_code(format!("no tool is named {tool}"))
                 );
             };
-            let answer = tokio::time::timeout(MAX_CALL_DURATION, invoke(&self.source, tool, input))
+            let call = Invocation {
+                tool,
+                stem: &named.stem,
+                input,
+                at,
+            };
+            let answer = tokio::time::timeout(MAX_CALL_DURATION, invoke(&self.source, &call))
                 .await
                 .unwrap_or_else(|_| {
                     Err(BackendError::timeout().with_code(format!(
@@ -331,13 +337,14 @@ impl<S: Source> AnySource for Mounted<S> {
                         MAX_CALL_DURATION.as_secs()
                     )))
                 });
-            let call = ToolCall {
-                tool,
-                stem: &named.stem,
-                input,
-                at,
-            };
-            Ok(project(&call, &answer))
+            let result = answer.unwrap_or_else(|error| project(&call, &Err(error)));
+            // A record that cannot render fails the call, and its folder says why.
+            CallFolder::of(&call, result).or_else(|error| {
+                tracing::warn!(
+                    "tool {tool}: the source could not make the files of its answer: {error}"
+                );
+                CallFolder::of(&call, project(&call, &Err(error)))
+            })
         })
         .await
     }
@@ -362,7 +369,8 @@ mod tests {
     use crate::events::{EventId, NoteCopy, SessionId, TrajectoryBatch};
     use crate::file_projection::{FileProjection, Templates, Timestamp};
     use crate::render::dated_name;
-    use crate::tools::{ToolDescriptor, ToolOutput};
+    use crate::tool_result::{Invocation, InvokeResult, project};
+    use crate::tools::ToolDescriptor;
     use crate::{BackendErrorKind, CallFailure, Cursor};
     use stash_path::BackendDirPath;
     use stash_path::FileName;
@@ -522,15 +530,54 @@ mod tests {
             vec![serde_json::from_value(serde_json::json!({ "name": name })).unwrap()]
         }
 
-        async fn invoke(&self, _tool: &str, _input: &Value) -> Result<ToolOutput> {
+        /// `own_layout` and `own_previews` return records of their own layout
+        /// (one `Inline` record, one `Preview` record), `unrendered` returns a
+        /// record that cannot render, and each other tool returns the
+        /// `_tools_results/` folder of the text `done`.
+        async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult> {
             self.call()?;
             if self.stalls {
                 std::future::pending::<()>().await;
             }
-            Ok(serde_json::from_value(serde_json::json!({
-                "content": [{ "type": "text", "text": "done" }]
-            }))
-            .unwrap())
+            let own = |projection: Box<dyn FileProjection>, presentation| InvokeResult {
+                records: vec![crate::ProjectedRecord {
+                    projection,
+                    presentation,
+                    role: crate::RecordRole::Content,
+                }],
+                summary: Some("done".to_string()),
+                failure: None,
+            };
+            Ok(match call.tool {
+                "own_layout" => own(Box::new(release_notes()), crate::Presentation::Inline),
+                "own_previews" => own(Box::new(release_notes()), crate::Presentation::Preview),
+                "unrendered" => own(Box::new(Unrendered), crate::Presentation::Inline),
+                _ => project(
+                    call,
+                    &Ok(serde_json::from_value(serde_json::json!({
+                        "content": [{ "type": "text", "text": "done" }]
+                    }))
+                    .unwrap()),
+                ),
+            })
+        }
+    }
+
+    /// A record whose file has no name.
+    #[derive(Serialize)]
+    struct Unrendered;
+
+    impl FileProjection for Unrendered {
+        fn templates(&self) -> &'static Templates {
+            &NOTE
+        }
+
+        fn id(&self) -> &str {
+            "unrendered"
+        }
+
+        fn file_name(&self) -> Result<FileName> {
+            Err(BackendError::malformed("no name"))
         }
     }
 
@@ -833,12 +880,104 @@ mod tests {
 
         assert_eq!(source.tools()[0].schema_file(), "_tools/github_search.json");
         assert!(
-            folder.dir.starts_with("_tools_results/github_search/"),
-            "{}",
-            folder.dir
+            folder.records[0]
+                .entry
+                .path
+                .to_string()
+                .starts_with("_tools_results/github_search/"),
+            "{:?}",
+            folder.records[0].entry.path
         );
         assert_eq!(folder.summary, "done");
         assert!(!folder.is_error());
+    }
+
+    #[tokio::test]
+    async fn a_kinds_own_layout_takes_the_place_of_the_results_folder_and_keeps_the_summary() {
+        let source = mounted(Notes {
+            tool: Some("own_layout"),
+            ..Notes::default()
+        });
+
+        let folder = source
+            .invoke("own_layout", &Value::Null, SystemTime::UNIX_EPOCH)
+            .await
+            .unwrap();
+
+        assert!(!folder.is_generic(), "no `_tools_results/` file");
+        let [record] = folder.records.as_slice() else {
+            panic!("one record: {:?}", folder.records);
+        };
+        assert_eq!(record.presentation, crate::Presentation::Inline);
+        assert_eq!(
+            record.entry.id,
+            BackendId::from("note-release-1"),
+            "the record keeps its id"
+        );
+        assert_eq!(
+            record.entry.path.to_string(),
+            "team/news/2026-10-14__release-notes.md"
+        );
+        let body = &record.entry.content.as_ref().expect("its content").bytes;
+        let body = std::str::from_utf8(body).unwrap();
+        assert!(
+            body.contains("Rust 1.98 shipped."),
+            "Mounted renders the record: {body}"
+        );
+        assert_eq!(folder.summary, "done");
+        assert!(!folder.is_error());
+    }
+
+    #[tokio::test]
+    async fn a_record_of_a_layout_carries_its_preview_for_the_output_of_the_call() {
+        let source = mounted(Notes {
+            tool: Some("own_previews"),
+            ..Notes::default()
+        });
+
+        let folder = source
+            .invoke("own_previews", &Value::Null, SystemTime::UNIX_EPOCH)
+            .await
+            .unwrap();
+
+        let [record] = folder.records.as_slice() else {
+            panic!("one record: {:?}", folder.records);
+        };
+        assert_eq!(record.presentation, crate::Presentation::Preview);
+        let preview = record.entry.preview.as_deref().unwrap_or_default();
+        assert!(
+            preview.contains("Rust 1.98 shipped."),
+            "the preview template of the record: {preview}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_record_that_cannot_render_fails_the_call_with_a_folder_that_says_why() {
+        let source = mounted(Notes {
+            tool: Some("unrendered"),
+            ..Notes::default()
+        });
+
+        let folder = source
+            .invoke("unrendered", &Value::Null, SystemTime::UNIX_EPOCH)
+            .await
+            .unwrap();
+
+        assert!(
+            folder.records[0]
+                .entry
+                .path
+                .to_string()
+                .starts_with("_tools_results/unrendered/"),
+            "{:?}",
+            folder.records[0].entry.path
+        );
+        assert!(folder.is_generic());
+        assert_eq!(
+            folder.failure.as_ref().map(CallFailure::kind),
+            Some(BackendErrorKind::Malformed)
+        );
+        assert!(folder.summary.contains("no name"), "{}", folder.summary);
     }
 
     #[tokio::test]

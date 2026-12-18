@@ -7,9 +7,9 @@ use std::time::{Duration, SystemTime};
 use async_trait::async_trait;
 use stash_backend::testing::FakeSource;
 use stash_backend::{
-    AdditionalFile, AnySource, BackendEntry, BackendError, BackendErrorKind, BackendFilePath,
-    Capability, Content, HydrationPlan, ListRequest, NamespaceScope, NoteCopy, Page, Scored,
-    SearchRequest, SessionId, Step, WriteItem, note_key,
+    AnySource, BackendEntry, BackendError, BackendErrorKind, BackendFilePath, Capability, Content,
+    HydrationPlan, ListRequest, NamespaceScope, NoteCopy, Page, Scored, SearchRequest, SessionId,
+    Step, WriteItem, note_key,
 };
 use stash_path::{
     BackendDirPath, BackendScope, MountRoot, PathSegment, StashDirPath, StashFilePath, StashScope,
@@ -68,10 +68,9 @@ async fn served(sources: Vec<SourceSpec>) -> Served {
     Served::of(sources).await
 }
 
-fn call_result(files: Vec<AdditionalFile>) -> stash_backend::CallFolder {
+fn call_result(records: Vec<stash_backend::RenderedRecord>) -> stash_backend::CallFolder {
     stash_backend::CallFolder {
-        dir: String::new(),
-        files,
+        records,
         summary: String::new(),
         failure: None,
     }
@@ -129,11 +128,8 @@ fn two_files() -> FakeSource {
         .with_file("sub/deep.md", "mem-deep", b"deep bytes")
 }
 
-fn result_file(path: &str, bytes: &[u8]) -> AdditionalFile {
-    AdditionalFile {
-        path: path.to_string(),
-        bytes: bytes.to_vec(),
-    }
+fn result_file(path: &str, bytes: &[u8]) -> stash_backend::RenderedRecord {
+    stash_backend::testing::call_file(path, bytes, stash_backend::RecordRole::Content)
 }
 
 fn subtree(path: &str) -> StashScope {
@@ -953,6 +949,104 @@ async fn call_result_files_are_written_as_snapshots_under_their_source() {
     );
 }
 
+fn laid_record(id: &str, path: &str, bytes: &[u8]) -> stash_backend::RenderedRecord {
+    let path = stash_path::BackendFilePath::parse(path).unwrap();
+    let entry = stash_backend::BackendEntry::new(id, path)
+        .with_content(stash_backend::Content::new(bytes.to_vec()));
+    stash_backend::RenderedRecord {
+        entry,
+        presentation: stash_backend::Presentation::Reference,
+        snapshot: false,
+        role: stash_backend::RecordRole::Content,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_laid_out_snapshot_is_placed_and_no_refresh_fetches_it() {
+    let fake = Arc::new(two_files());
+    let (served, _) = hydrated_with(
+        vec![mount(fake.clone())],
+        refreshing(Duration::from_secs(1)),
+    )
+    .await;
+    let mut page = laid_record("page-2", "_listings/many/_folder-2.md", b"page two");
+    page.snapshot = true;
+    let folder = call_result(vec![page]);
+
+    let written = crate::write_call_result(
+        &served.sources,
+        &served.files,
+        &served.dir,
+        &mn("memory"),
+        &folder,
+    )
+    .await
+    .unwrap();
+    let fetched = fake.get_calls();
+    tokio::time::advance(Duration::from_secs(5)).await;
+    served.refresh().await;
+    let after_refresh = fake.get_calls();
+    let on_disk = served.read("memory/_listings/many/_folder-2.md");
+    served.stop().await;
+
+    assert_eq!(
+        written
+            .placed()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
+        ["memory/_listings/many/_folder-2.md"]
+    );
+    assert_eq!(on_disk.as_deref(), Some(&b"page two"[..]));
+    assert_eq!(
+        after_refresh,
+        fetched + 2,
+        "a refresh fetches only the two hydrated records, and never the snapshot"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_laid_out_record_of_a_placed_record_takes_its_file_and_refreshes_as_a_record() {
+    let fake = Arc::new(two_files());
+    let (served, _) = hydrated_with(
+        vec![mount(fake.clone())],
+        refreshing(Duration::from_secs(1)),
+    )
+    .await;
+    let folder = call_result(vec![
+        laid_record("mem-1", "elsewhere/notes.md", b"fresh"),
+        laid_record("mem-new", "found/new.md", b"new record"),
+    ]);
+
+    let written = crate::write_call_result(
+        &served.sources,
+        &served.files,
+        &served.dir,
+        &mn("memory"),
+        &folder,
+    )
+    .await
+    .unwrap();
+    let on_disk = served.read("memory/notes.md");
+    let fetched = fake.get_calls();
+    tokio::time::advance(Duration::from_secs(5)).await;
+    served.refresh().await;
+    let after_refresh = fake.get_calls();
+    served.stop().await;
+
+    let records: Vec<String> = written.placed().map(ToString::to_string).collect();
+    assert_eq!(
+        records,
+        ["memory/notes.md", "memory/found/new.md"],
+        "a record that the mount holds keeps its path"
+    );
+    assert_eq!(on_disk.as_deref(), Some(&b"fresh"[..]));
+    assert_eq!(
+        after_refresh,
+        fetched + 3,
+        "a refresh fetches the two hydrated records and the new one, as records"
+    );
+}
+
 #[tokio::test]
 async fn a_call_result_file_has_the_time_of_its_write_and_not_the_time_of_the_mount_start() {
     let (served, _) = hydrated(vec![mount(Arc::new(two_files()))]).await;
@@ -1000,7 +1094,7 @@ async fn a_call_result_file_larger_than_a_quarter_of_the_cache_is_reported_and_t
     .unwrap();
     served.stop().await;
 
-    let placed: Vec<String> = written.placed.iter().map(ToString::to_string).collect();
+    let placed: Vec<String> = written.placed().map(ToString::to_string).collect();
     assert_eq!(
         placed,
         [
@@ -1009,8 +1103,7 @@ async fn a_call_result_file_larger_than_a_quarter_of_the_cache_is_reported_and_t
         ],
         "a file of 16 bytes, 25% of the cache, is saved, and one of 17 bytes is not"
     );
-    let too_large: Vec<String> = written.too_large.iter().map(ToString::to_string).collect();
-    assert_eq!(too_large, ["_tools_results/t/1/content/2.txt"]);
+    assert_eq!(written.outcomes[2], crate::CallOutcome::TooLarge);
     assert_eq!(written.max_file_bytes, 16);
 }
 
@@ -1044,6 +1137,35 @@ async fn a_call_result_file_too_large_to_save_takes_out_the_older_file_at_its_pa
     assert_eq!(
         on_disk, None,
         "no reader takes the older answer for the newer one"
+    );
+}
+
+#[tokio::test]
+async fn a_record_too_large_to_save_takes_out_the_older_file_of_the_record() {
+    let limits = Limits {
+        max_bytes: 64,
+        ..LIMITS
+    };
+    let (served, _) = hydrated_with(vec![mount(Arc::new(two_files()))], limits).await;
+    let before = served.read("memory/notes.md");
+
+    let written = crate::write_call_result(
+        &served.sources,
+        &served.files,
+        &served.dir,
+        &mn("memory"),
+        &call_result(vec![laid_record("mem-1", "notes.md", &[b'x'; 17])]),
+    )
+    .await
+    .unwrap();
+    let after = served.read("memory/notes.md");
+    served.stop().await;
+
+    assert_eq!(before.as_deref(), Some(&b"hello world"[..]));
+    assert_eq!(written.outcomes, [crate::CallOutcome::TooLarge]);
+    assert_eq!(
+        after, None,
+        "no reader takes the older copy of the record for the newer one"
     );
 }
 
@@ -1112,21 +1234,9 @@ async fn a_restart_with_kept_records_asks_the_source_nothing() {
 }
 
 #[tokio::test]
-async fn a_call_result_skips_a_bad_path_and_refuses_an_unknown_source() {
+async fn a_call_result_refuses_an_unknown_source() {
     let (projection, _) = hydrated(vec![mount(Arc::new(two_files()))]).await;
 
-    let placed = projection
-        .write_call_result(
-            &mn("memory"),
-            call_result(vec![
-                result_file("../escape", b"x"),
-                result_file("ok.txt", b"y"),
-            ]),
-        )
-        .await
-        .unwrap();
-
-    assert_eq!(placed.len(), 1);
     assert!(matches!(
         projection
             .write_call_result(&mn("nope"), call_result(vec![result_file("ok.txt", b"y")]))
