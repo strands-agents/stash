@@ -1008,7 +1008,7 @@ wakes, the daemon sends it within one hour. The daemon log names each ping.
 | `context.os` | `linux`, `macos`, or `other`. |
 | `context.runtime` | `agentcore-runtime` or `other`. |
 | `context.harnesses_attached` | Each of `claude`, `codex`, and `kiro` that `attach` installed, and `strands` when a Strands agent was active on a ready mount since the last ping. |
-| `context.sources` | For each kind of source in all mounts, its count, up to 1000: `agentcore-memory`, `mcp`, `plugin`, `gateway.web-search`, `gateway.bedrock-knowledge-bases`, `gateway.aws-context`, or `other`. A mount that waits for `bind`, or whose config does not read, adds nothing. |
+| `context.sources` | For each kind of source in all mounts, its count, up to 1000: `agentcore-memory`, `mcp`, `plugin`, `s3`, `gateway.web-search`, `gateway.bedrock-knowledge-bases`, `gateway.aws-context`, or `other`. A mount that waits for `bind`, or whose config does not read, adds nothing. |
 | `data.operations` | Only in `heartbeat/1`: always `[]`. |
 
 A ping never holds a name, path, URL, host, ARN, Region, account, ID, query,

@@ -122,6 +122,8 @@ enum SourceKind {
     Mcp,
     #[serde(rename = "plugin")]
     Plugin,
+    #[serde(rename = "s3")]
+    S3,
     #[serde(rename = "gateway.web-search")]
     WebSearch,
     #[serde(rename = "gateway.bedrock-knowledge-bases")]
@@ -138,6 +140,7 @@ impl SourceKind {
             "agentcore-memory" => SourceKind::AgentcoreMemory,
             "mcp" => SourceKind::Mcp,
             "plugin" => SourceKind::Plugin,
+            "s3" => SourceKind::S3,
             "gateway.web-search" => SourceKind::WebSearch,
             "gateway.bedrock-knowledge-bases" => SourceKind::KnowledgeBase,
             "gateway.aws-context" => SourceKind::AwsContext,
