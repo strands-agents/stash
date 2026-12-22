@@ -683,7 +683,7 @@ pub fn call_file(path: &str, bytes: &[u8], role: crate::RecordRole) -> crate::Re
         entry: BackendEntry::new(path, BackendFilePath::parse(path).unwrap())
             .with_content(Content::new(bytes.to_vec())),
         presentation: crate::Presentation::Auto,
-        snapshot: true,
+        lifecycle: crate::RecordLifecycle::Snapshot,
         role,
     }
 }

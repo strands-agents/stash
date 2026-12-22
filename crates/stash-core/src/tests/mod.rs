@@ -956,7 +956,7 @@ fn laid_record(id: &str, path: &str, bytes: &[u8]) -> stash_backend::RenderedRec
     stash_backend::RenderedRecord {
         entry,
         presentation: stash_backend::Presentation::Reference,
-        snapshot: false,
+        lifecycle: stash_backend::RecordLifecycle::Refreshed,
         role: stash_backend::RecordRole::Content,
     }
 }
@@ -970,7 +970,7 @@ async fn a_laid_out_snapshot_is_placed_and_no_refresh_fetches_it() {
     )
     .await;
     let mut page = laid_record("page-2", "_listings/many/_folder-2.md", b"page two");
-    page.snapshot = true;
+    page.lifecycle = stash_backend::RecordLifecycle::Snapshot;
     let folder = call_result(vec![page]);
 
     let written = crate::write_call_result(

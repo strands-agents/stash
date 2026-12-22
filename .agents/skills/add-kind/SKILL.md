@@ -182,7 +182,8 @@ impl Gets for S3 { … }
   The mount places them as records: a record that it holds keeps its file, and
   a kind with `get` refreshes them
   (`a_laid_out_record_of_a_placed_record_takes_its_file_and_refreshes_as_a_record`).
-  A record can also be a one-time snapshot (`FileProjection::snapshot`): no
+  A record can also be a one-time snapshot (`FileProjection::lifecycle`
+  returns `RecordLifecycle::Snapshot`): no
   refresh fetches it again
   (`a_laid_out_snapshot_is_placed_and_no_refresh_fetches_it`).
 - **A memory kind returns `MemoryEntry`**, with its shared templates. Put what

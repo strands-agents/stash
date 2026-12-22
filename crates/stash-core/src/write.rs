@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use stash_backend::{BackendErrorKind, CallFolder};
+use stash_backend::{BackendErrorKind, CallFolder, RecordLifecycle};
 use stash_path::{MountRoot, StashFilePath};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
@@ -107,11 +107,11 @@ pub async fn write_call_result(
             .content
             .as_ref()
             .map_or(0, |content| content.bytes.len());
-        let outcome = match (&entry.content, record.snapshot) {
-            (Some(_), true) if bytes > max_file_bytes => {
+        let outcome = match (&entry.content, record.lifecycle) {
+            (Some(_), RecordLifecycle::Snapshot) if bytes > max_file_bytes => {
                 index.refuse_snapshot(&mut change, source, &entry.path)
             }
-            (Some(content), true) => index.insert_snapshot(
+            (Some(content), RecordLifecycle::Snapshot) => index.insert_snapshot(
                 &mut change,
                 source,
                 &entry.path,
