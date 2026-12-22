@@ -22,7 +22,9 @@ use stash_path::{BackendDirPath, BackendFilePath, FileName, PathError};
 use time::OffsetDateTime;
 
 use crate::error::{BackendError, BackendErrorKind, Result};
-use crate::file_projection::{AdditionalFile, Body, FileProjection, Templates, Timestamp};
+use crate::file_projection::{
+    AdditionalFile, Body, FileProjection, RecordLifecycle, Templates, Timestamp,
+};
 use crate::render::{content_id, entry, file_stem};
 use crate::shown::size;
 use crate::shown::summary::{self, Facts};
@@ -136,9 +138,8 @@ pub enum RecordRole {
 pub struct RenderedRecord {
     pub entry: BackendEntry,
     pub presentation: Presentation,
-    /// The mount places it as a snapshot, which no refresh fetches again
-    /// ([`FileProjection::snapshot`]).
-    pub snapshot: bool,
+    /// How the mount keeps its file ([`FileProjection::lifecycle`]).
+    pub lifecycle: RecordLifecycle,
     pub role: RecordRole,
 }
 
@@ -163,7 +164,7 @@ impl CallFolder {
                 Ok(RenderedRecord {
                     entry: entry(projection, fetched_at)?,
                     presentation: record.presentation,
-                    snapshot: projection.snapshot(),
+                    lifecycle: projection.lifecycle(),
                     role: record.role,
                 })
             })
@@ -316,8 +317,8 @@ impl FileProjection for ToolFile {
         Body::Raw(&self.bytes)
     }
 
-    fn snapshot(&self) -> bool {
-        true
+    fn lifecycle(&self) -> RecordLifecycle {
+        RecordLifecycle::Snapshot
     }
 }
 
@@ -745,7 +746,8 @@ mod tests {
             ]
         );
         assert!(result.records.iter().all(|record| {
-            record.presentation == Presentation::Auto && record.projection.snapshot()
+            record.presentation == Presentation::Auto
+                && record.projection.lifecycle() == RecordLifecycle::Snapshot
         }));
         let folder = CallFolder::of(&call, result).unwrap();
         assert!(folder.is_generic());

@@ -51,10 +51,20 @@ pub trait FileProjection: Fields + Send + Sync {
     fn body(&self) -> Body<'_> {
         Body::Template
     }
-    /// A record that no refresh fetches again.
-    fn snapshot(&self) -> bool {
-        false
+    /// How the mount keeps the file of the record: a record that a refresh
+    /// fetches again, by default, or a snapshot that no refresh fetches.
+    fn lifecycle(&self) -> RecordLifecycle {
+        RecordLifecycle::Refreshed
     }
+}
+
+/// How the mount keeps the file of a record ([`FileProjection::lifecycle`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordLifecycle {
+    /// A record of the source: a refresh fetches it again by its id.
+    Refreshed,
+    /// A one-time snapshot: no refresh fetches it again.
+    Snapshot,
 }
 
 /// The serialized fields of a record, which its templates read. Each type

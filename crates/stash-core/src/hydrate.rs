@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use stash_backend::{BackendEntry, BackendError, BackendFilePath, BackendId, CallFailure, Step};
+use stash_backend::{
+    BackendEntry, BackendError, BackendFilePath, BackendId, CallFailure, RecordLifecycle, Step,
+};
 use stash_path::{MountRoot, StashFilePath};
 
 use crate::index::{Change, Index, Key, Limits, Placed, Restored, Words, expiry_interval, merged};
@@ -141,10 +143,13 @@ async fn invoke(
     }
     let failed = folder.is_error().then(|| folder.summary.clone());
     for record in folder.records {
-        if !record.snapshot {
-            got.records.push(record.entry);
-        } else if let Some(content) = record.entry.content {
-            got.files.push((record.entry.path, content.bytes));
+        match record.lifecycle {
+            RecordLifecycle::Refreshed => got.records.push(record.entry),
+            RecordLifecycle::Snapshot => {
+                if let Some(content) = record.entry.content {
+                    got.files.push((record.entry.path, content.bytes));
+                }
+            }
         }
     }
     match failed {

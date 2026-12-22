@@ -69,7 +69,7 @@ pub use events::{
 };
 pub use excerpt::{QueryTerms, excerpt, keywords, truncate};
 pub use file_projection::{
-    AddFilters, AdditionalFile, Body, Fields, FileProjection, Templates, Timestamp,
+    AddFilters, AdditionalFile, Body, Fields, FileProjection, RecordLifecycle, Templates, Timestamp,
 };
 pub use hydration::{HydrationPlan, Step};
 pub use jsonrpc::RpcError;

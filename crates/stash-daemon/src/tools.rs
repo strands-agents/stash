@@ -415,7 +415,7 @@ mod tests {
     fn unplaced() -> RenderedRecord {
         let mut record = call_file("unplaced.txt", b"", RecordRole::Content);
         record.entry.content = None;
-        record.snapshot = false;
+        record.lifecycle = stash_backend::RecordLifecycle::Refreshed;
         record
     }
 
@@ -477,7 +477,7 @@ mod tests {
             RenderedRecord {
                 entry,
                 presentation,
-                snapshot: false,
+                lifecycle: stash_backend::RecordLifecycle::Refreshed,
                 role: RecordRole::Content,
             }
         };
