@@ -1,0 +1,466 @@
+//! The `s3` source: its start, its capabilities, and its tools.
+
+use stash_backend::{
+    BackendDirPath, BackendError, BackendId, CapabilitySet, EndpointAuth, FileProjection, Gets,
+    HydrationPlan, ListRequest, Lists, NamespaceScope, Page, Result, SharedClients, Source,
+};
+
+use crate::config::S3Config;
+use crate::ops::{S3Ops, Skip, Skipped};
+
+pub struct S3 {
+    config: S3Config,
+    ops: S3Ops,
+}
+
+impl Source for S3 {
+    type Config = S3Config;
+    const CAPABILITIES: CapabilitySet<Self> = CapabilitySet::new().list().get();
+
+    fn validate_config(config: &S3Config) -> std::result::Result<(), String> {
+        config.check()
+    }
+
+    async fn init(config: S3Config, clients: &SharedClients) -> Result<Self> {
+        let EndpointAuth::SigV4(credentials) = &config.auth else {
+            return Err(BackendError::validation().with_code("S3 takes only SigV4"));
+        };
+        let sdk = clients
+            .aws(credentials)
+            .sdk_config(config.region.as_str())
+            .await;
+        let ops = S3Ops::new(
+            &sdk,
+            &config.bucket,
+            config.read_prefix(),
+            config.max_object_bytes(),
+            config.endpoint.as_deref(),
+        );
+        Ok(S3 { config, ops })
+    }
+
+    fn source_description(&self) -> Option<String> {
+        let prefix = self.config.read_prefix();
+        Some(format!(
+            "Bucket: {} ({})\nPrefix: {}\nEach file is the object whose key is the prefix and then the file's path below this folder, with the bytes that the bucket keeps. An object over {} bytes is not downloaded.\n",
+            self.config.bucket,
+            self.config.region.as_str(),
+            if prefix.is_empty() {
+                "(the whole bucket)"
+            } else {
+                prefix
+            },
+            self.config.max_object_bytes(),
+        ))
+    }
+
+    fn hydration_plan(&self) -> HydrationPlan {
+        let prefix = self.config.read_prefix();
+        let listings = (self.config.prefetch.iter())
+            .filter_map(|prefetch| {
+                let key = self.config.key_of(&prefetch.from);
+                let folder = key.strip_prefix(prefix)?.strip_suffix('/');
+                let dir = match folder {
+                    None => BackendDirPath::root(),
+                    Some(folder) => BackendDirPath::parse(folder).ok()?,
+                };
+                Some(ListRequest::in_scope(NamespaceScope::Subtree(dir)).with_limit(prefetch.limit))
+            })
+            .collect();
+        HydrationPlan::default().with_listings(listings)
+    }
+}
+
+impl Lists for S3 {
+    async fn list(&self, request: &ListRequest) -> Result<Page<Box<dyn FileProjection>>> {
+        if !request.filters.is_empty() {
+            return Err(BackendError::unsupported().with_code("S3 lists no metadata filter"));
+        }
+        // A folder of the request is a path of the mount, below the prefix.
+        let prefix = self.config.read_prefix();
+        let (folder, direct) = match &request.scope {
+            NamespaceScope::All => (prefix.to_string(), false),
+            NamespaceScope::Exact(dir) if dir.is_root() => (prefix.to_string(), true),
+            NamespaceScope::Exact(dir) => (format!("{prefix}{dir}/"), true),
+            NamespaceScope::Subtree(dir) if dir.is_root() => (prefix.to_string(), false),
+            NamespaceScope::Subtree(dir) => (format!("{prefix}{dir}/"), false),
+        };
+        let max = request.limit.map(std::num::NonZeroUsize::get);
+        let listed = Box::pin(self.ops.list(&folder, direct, request.cursor.as_ref(), max)).await?;
+        for line in skip_lines(&self.config, &folder, &listed.skipped) {
+            tracing::warn!("{line}");
+        }
+        Ok(Page {
+            items: listed.objects,
+            next: listed.next,
+        }
+        .boxed())
+    }
+}
+
+/// The log lines of the keys of a listing of `folder` that the mount does not
+/// show: one line for each reason, with each key, so that a user can tell a
+/// key that is too large from one that is not a path or that the credentials
+/// may not read.
+fn skip_lines(config: &S3Config, folder: &str, skipped: &[Skipped]) -> Vec<String> {
+    let bucket = config.bucket.as_str();
+    let limit = config.max_object_bytes();
+    let mut over = Vec::new();
+    let mut not_paths = Vec::new();
+    let mut unreadable = Vec::new();
+    for skipped in skipped {
+        let key = &skipped.key;
+        match &skipped.why {
+            Skip::OverLimit(size) => over.push(format!("{key} ({size} bytes)")),
+            Skip::NotAPath => not_paths.push(key.clone()),
+            Skip::Unreadable(error) => unreadable.push(format!("{key}: {error}")),
+        }
+    }
+    [
+        (over, format!("over max_object_bytes of {limit}")),
+        (not_paths, "not a file path".to_string()),
+        (unreadable, "which could not be read".to_string()),
+    ]
+    .into_iter()
+    .filter(|(keys, _)| !keys.is_empty())
+    .map(|(keys, why)| {
+        format!(
+            "s3 {bucket}: not showing {} keys below {folder:?}, {why}: {keys:?}",
+            keys.len()
+        )
+    })
+    .collect()
+}
+
+impl Gets for S3 {
+    async fn get(&self, id: &BackendId) -> Result<Box<dyn FileProjection>> {
+        Ok(Box::new(Box::pin(self.ops.get(id)).await?))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroUsize;
+
+    use aws_config::{BehaviorVersion, Region, SdkConfig};
+    use aws_credential_types::Credentials;
+    use aws_credential_types::provider::SharedCredentialsProvider;
+    use stash_backend::stub::{StubEndpoint, StubResponse};
+    use stash_backend::{BackendErrorKind, testing};
+
+    use super::*;
+
+    /// The SDK config of a test: fixed keys, so no test reads a profile of
+    /// the host.
+    fn sdk() -> SdkConfig {
+        SdkConfig::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-1"))
+            .credentials_provider(SharedCredentialsProvider::new(Credentials::new(
+                "AKIDTEST", "secret", None, None, "test",
+            )))
+            .build()
+    }
+
+    fn source(stub: &StubEndpoint, limit: u64) -> S3 {
+        let config: S3Config = toml::from_str(&format!(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = {{ sigv4 = {{}} }}\nendpoint = \"{}\"\n",
+            stub.base_url()
+        ))
+        .unwrap();
+        let ops = S3Ops::new(&sdk(), "acme", "docs/", limit, Some(stub.base_url()));
+        S3 { config, ops }
+    }
+
+    fn listing(keys: &[(&str, u64)], next: Option<&str>) -> StubResponse {
+        let contents: String = (keys.iter())
+            .map(|(key, size)| {
+                format!(
+                    "<Contents><Key>{key}</Key><Size>{size}</Size><LastModified>2026-12-01T10:00:00.000Z</LastModified></Contents>"
+                )
+            })
+            .collect();
+        let next = next.map_or(String::new(), |token| {
+            format!("<NextContinuationToken>{token}</NextContinuationToken>")
+        });
+        let mut response = StubResponse::status(
+            200,
+            &format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>acme</Name><IsTruncated>{}</IsTruncated>{next}{contents}</ListBucketResult>",
+                !next.is_empty()
+            ),
+        );
+        response.content_type = "application/xml".into();
+        response
+    }
+
+    fn object(body: &str, content_type: &str) -> StubResponse {
+        let mut response = StubResponse::status(200, body)
+            .with_header("last-modified", "Mon, 01 Dec 2026 10:00:00 GMT");
+        response.content_type = content_type.into();
+        response
+    }
+
+    #[tokio::test]
+    async fn a_listing_gives_each_object_at_its_key_below_the_prefix_with_its_bytes() {
+        let stub = StubEndpoint::serving(vec![
+            listing(
+                &[
+                    ("docs/runbooks/Deploy.md", 8),
+                    ("docs/runbooks/", 0),
+                    ("docs/a//b.md", 1),
+                    ("docs/big.pdf", 999),
+                ],
+                Some("page-2"),
+            ),
+            object("# Deploy", "text/markdown"),
+        ])
+        .await;
+        let source = source(&stub, 100);
+
+        let page = source
+            .list(&ListRequest::new().with_limit(NonZeroUsize::new(10).unwrap()))
+            .await
+            .unwrap();
+
+        let files: Vec<_> = (page.items.iter())
+            .map(|record| testing::render(record.as_ref()).unwrap())
+            .collect();
+        let paths: Vec<String> = files.iter().map(|file| file.path.to_string()).collect();
+        assert_eq!(
+            paths,
+            ["runbooks/Deploy.md"],
+            "the path is the key below the prefix, which keeps its case; a folder marker, a key that is not a path, and an object over the limit are left out"
+        );
+        assert_eq!(&files[0].content.as_ref().unwrap().bytes[..], b"# Deploy");
+        assert_eq!(&*files[0].id, "docs/runbooks/Deploy.md");
+        assert_eq!(page.next.as_ref().map(|next| next.as_str()), Some("page-2"));
+        let calls = stub.requests();
+        assert_eq!(
+            calls.len(),
+            2,
+            "one listing and one download, none of the large object"
+        );
+        assert!(calls[0].path.contains("list-type=2"), "{}", calls[0].path);
+        assert!(
+            calls[0].path.contains("prefix=docs%2F"),
+            "{}",
+            calls[0].path
+        );
+        assert!(
+            calls[1].path.starts_with("/acme/docs/runbooks/Deploy.md"),
+            "{}",
+            calls[1].path
+        );
+    }
+
+    #[tokio::test]
+    async fn a_listing_of_a_folder_lists_the_keys_below_it_and_resumes_at_its_cursor() {
+        let stub = StubEndpoint::serving(vec![listing(&[], None)]).await;
+        let source = source(&stub, 100);
+        let folder = BackendDirPath::parse("runbooks").unwrap();
+        let mut request = ListRequest::in_scope(NamespaceScope::Exact(folder));
+        request.cursor = Some(stash_backend::Cursor::new("page-2"));
+
+        source.list(&request).await.unwrap();
+
+        let path = &stub.requests()[0].path;
+        assert!(path.contains("prefix=docs%2Frunbooks%2F"), "{path}");
+        assert!(
+            path.contains("delimiter=%2F"),
+            "only the folder itself: {path}"
+        );
+        assert!(path.contains("continuation-token=page-2"), "{path}");
+    }
+
+    #[tokio::test]
+    async fn an_object_that_cannot_be_read_is_left_out_and_a_page_of_none_or_a_transient_failure_fails()
+     {
+        let denied = "<Error><Code>AccessDenied</Code><Message>kms</Message></Error>";
+        let keys = [("docs/a.md", 3), ("docs/b.md", 3)];
+        let stub = StubEndpoint::serving(vec![
+            listing(&keys, None),
+            object("# A", "text/markdown"),
+            StubResponse::status(403, denied),
+        ])
+        .await;
+        let only_denied = StubEndpoint::serving(vec![
+            listing(&[("docs/b.md", 3)], None),
+            StubResponse::status(403, denied),
+        ])
+        .await;
+        let busy = StubEndpoint::serving(vec![
+            listing(&keys, None),
+            object("# A", "text/markdown"),
+            StubResponse::status(503, "<Error><Code>SlowDown</Code></Error>"),
+        ])
+        .await;
+
+        let page = source(&stub, 100).list(&ListRequest::new()).await.unwrap();
+        let failed = source(&busy, 100).list(&ListRequest::new()).await;
+        let none_readable = source(&only_denied, 100).list(&ListRequest::new()).await;
+
+        let ids: Vec<&str> = page.items.iter().map(|record| record.id()).collect();
+        assert_eq!(ids, ["docs/a.md"], "the readable object stays");
+        assert!(
+            failed.err().unwrap().is_transient(),
+            "a retry lists the page again"
+        );
+        assert_eq!(
+            none_readable.err().unwrap().kind,
+            BackendErrorKind::AccessDenied,
+            "credentials that may list but not get fail the listing"
+        );
+    }
+
+    #[test]
+    fn the_log_names_each_key_that_does_not_show_with_why() {
+        let config: S3Config = toml::from_str(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = { sigv4 = {} }\nmax_object_bytes = 100\n",
+        )
+        .unwrap();
+        let skipped = |key: &str, why| Skipped {
+            key: key.to_string(),
+            why,
+        };
+
+        let lines = skip_lines(
+            &config,
+            "docs/runbooks/",
+            &[
+                skipped("docs/runbooks/dump.tar", Skip::OverLimit(999)),
+                skipped("docs/runbooks/a//b.md", Skip::NotAPath),
+                skipped(
+                    "docs/runbooks/secret.md",
+                    Skip::Unreadable(BackendError::from_status(403, "GetObject: AccessDenied")),
+                ),
+            ],
+        );
+
+        assert_eq!(lines.len(), 3, "one line for each reason: {lines:?}");
+        assert!(
+            lines[0].contains("over max_object_bytes of 100"),
+            "{}",
+            lines[0]
+        );
+        assert!(
+            lines[0].contains("docs/runbooks/dump.tar (999 bytes)"),
+            "{}",
+            lines[0]
+        );
+        assert!(lines[1].contains("not a file path"), "{}", lines[1]);
+        assert!(lines[1].contains("docs/runbooks/a//b.md"), "{}", lines[1]);
+        assert!(lines[2].contains("which could not be read"), "{}", lines[2]);
+        assert!(
+            lines[2].contains(
+                "docs/runbooks/secret.md: access denied (HTTP 403: GetObject: AccessDenied)"
+            ),
+            "{}",
+            lines[2]
+        );
+        assert!(
+            skip_lines(&config, "docs/", &[]).is_empty(),
+            "no line when every key shows"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_get_outside_the_prefix_is_not_found_and_calls_nothing() {
+        let stub = StubEndpoint::serving(Vec::new()).await;
+        let source = source(&stub, 100);
+
+        for key in ["other/x.md", "docs/../x.md", "docs/runbooks/"] {
+            let error = source.get(&BackendId::from(key)).await.err().unwrap();
+            assert_eq!(error.kind, BackendErrorKind::NotFound, "{key}");
+        }
+        assert!(stub.requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_missing_object_is_not_found_and_a_denied_one_is_access_denied() {
+        let missing = "<Error><Code>NoSuchKey</Code><Message>gone</Message></Error>";
+        let denied = "<Error><Code>AccessDenied</Code><Message>no</Message></Error>";
+        let stub = StubEndpoint::serving(vec![
+            StubResponse::status(404, missing),
+            StubResponse::status(403, denied),
+        ])
+        .await;
+        let source = source(&stub, 100);
+
+        let gone = source
+            .get(&BackendId::from("docs/x.md"))
+            .await
+            .err()
+            .unwrap();
+        let no = source
+            .get(&BackendId::from("docs/y.md"))
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(gone.kind, BackendErrorKind::NotFound);
+        assert_eq!(no.kind, BackendErrorKind::AccessDenied);
+    }
+
+    #[tokio::test]
+    async fn a_get_of_an_object_over_the_limit_fails_with_why_and_keeps_no_file() {
+        let stub = StubEndpoint::serving(vec![object(&"x".repeat(200), "text/plain")]).await;
+        let source = source(&stub, 100);
+
+        let error = source
+            .get(&BackendId::from("docs/big.txt"))
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error.kind,
+            BackendErrorKind::Rejected,
+            "a refresh keeps the file it holds"
+        );
+        let why = error.to_string();
+        assert!(
+            why.contains("200 bytes, over the source's max_object_bytes of 100"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn a_prefetch_lists_its_folder_up_to_its_limit_at_start() {
+        let config: S3Config = toml::from_str(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nauth = { sigv4 = {} }\nprefetch = [{ from = \"deployment/\", limit = 20 }]\n",
+        )
+        .unwrap();
+        let ops = S3Ops::new(&sdk(), "acme", "", 100, None);
+
+        let plan = S3 { config, ops }.hydration_plan();
+
+        let listings = plan.listings();
+        assert_eq!(listings.len(), 1);
+        assert_eq!(listings[0].limit, NonZeroUsize::new(20));
+        assert_eq!(
+            listings[0].scope,
+            NamespaceScope::Subtree(BackendDirPath::parse("deployment").unwrap())
+        );
+    }
+
+    #[test]
+    fn a_prefetch_names_its_folder_by_its_path_or_by_its_whole_key() {
+        let config: S3Config = toml::from_str(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = { sigv4 = {} }\nprefetch = [{ from = \"runbooks/\", limit = 1 }, { from = \"docs/runbooks/\", limit = 1 }, { from = \"docs/\", limit = 1 }]\n",
+        )
+        .unwrap();
+        let ops = S3Ops::new(&sdk(), "acme", "docs/", 100, None);
+
+        let plan = S3 { config, ops }.hydration_plan();
+
+        let scopes: Vec<_> = plan
+            .listings()
+            .iter()
+            .map(|listing| &listing.scope)
+            .collect();
+        let runbooks = NamespaceScope::Subtree(BackendDirPath::parse("runbooks").unwrap());
+        let all = NamespaceScope::Subtree(BackendDirPath::root());
+        assert_eq!(scopes, [&runbooks, &runbooks, &all]);
+    }
+}

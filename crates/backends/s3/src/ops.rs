@@ -1,0 +1,279 @@
+//! The calls of the S3 API that the source makes, through the AWS SDK. Each
+//! key goes through [`S3Ops::path_of`], so the source reads no key outside its
+//! prefix, and no key becomes a path outside the source's folder.
+
+use std::time::{Duration, SystemTime};
+
+use aws_config::SdkConfig;
+use aws_sdk_s3::Client;
+use aws_sdk_s3::config::retry::RetryConfig;
+use aws_smithy_runtime_api::client::result::SdkError;
+use aws_smithy_runtime_api::http::Response;
+use aws_smithy_types::error::display::DisplayErrorContext;
+use aws_smithy_types::error::metadata::ProvideErrorMetadata;
+use aws_smithy_types::timeout::TimeoutConfig;
+use stash_backend::{
+    BackendError, BackendFilePath, Cursor, Result, Timestamp, UNSENT, observed_request_with,
+};
+
+use crate::object::S3Object;
+
+/// The longest that one call takes. A download of the largest object that a
+/// source takes by default, 10 MiB, needs more than a listing.
+const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The most keys that S3 gives in one page of a listing.
+const MAX_PAGE_KEYS: usize = 1000;
+
+pub(crate) const LIST_OBJECTS: &str = "ListObjectsV2";
+pub(crate) const GET_OBJECT: &str = "GetObject";
+
+pub(crate) struct S3Ops {
+    client: Client,
+    bucket: String,
+    /// The read prefix: empty, or text that ends with `/`.
+    prefix: String,
+    /// The largest object that a call downloads.
+    limit: u64,
+}
+
+/// One page of a listing, and the keys of it that the mount does not show.
+pub(crate) struct Listed {
+    pub(crate) objects: Vec<S3Object>,
+    pub(crate) next: Option<Cursor>,
+    pub(crate) skipped: Vec<Skipped>,
+}
+
+/// A key of a listing that the mount does not show, and why.
+pub(crate) struct Skipped {
+    pub(crate) key: String,
+    pub(crate) why: Skip,
+}
+
+/// Why the mount does not show a key of a listing.
+pub(crate) enum Skip {
+    /// The listing gives a size over `max_object_bytes`, so it is not
+    /// downloaded.
+    OverLimit(u64),
+    /// It is not a path below the source's folder, such as `a//b`.
+    NotAPath,
+    /// Its get failed for a reason that a retry does not fix, such as access
+    /// denied, or a size over the limit that only the get shows.
+    Unreadable(BackendError),
+}
+
+impl S3Ops {
+    pub(crate) fn new(
+        sdk: &SdkConfig,
+        bucket: &str,
+        prefix: &str,
+        limit: u64,
+        endpoint: Option<&str>,
+    ) -> Self {
+        // `Mounted` retries a failed read, so the SDK does not.
+        let mut config = aws_sdk_s3::config::Builder::from(sdk)
+            .retry_config(RetryConfig::disabled())
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .operation_timeout(CALL_TIMEOUT)
+                    .build(),
+            );
+        if let Some(url) = endpoint {
+            // An endpoint that is not the regional one, such as a VPC endpoint,
+            // takes the bucket in the path.
+            config = config.endpoint_url(url).force_path_style(true);
+        }
+        S3Ops {
+            client: Client::from_conf(config.build()),
+            bucket: bucket.to_string(),
+            prefix: prefix.to_string(),
+            limit,
+        }
+    }
+
+    /// The path of `key` below the source's folder, which is the key without
+    /// the prefix: `docs/runbooks/deploy.md` is `runbooks/deploy.md` with the
+    /// prefix `docs/`. `None` for a key outside the prefix, a folder marker
+    /// such as `runbooks/`, or a key that is not a path, such as `a//b` or
+    /// `../x`.
+    pub(crate) fn path_of(&self, key: &str) -> Option<BackendFilePath> {
+        let path = key.strip_prefix(&self.prefix)?;
+        if path.is_empty() || path.ends_with('/') {
+            return None;
+        }
+        BackendFilePath::parse(path).ok()
+    }
+
+    /// Lists one page of objects whose keys start with `folder`, a key prefix
+    /// inside the source's prefix, and downloads each object that it can show.
+    /// An object that cannot be read, such as one that the credentials may not
+    /// get, is left out of the page, and the daemon log names it; a page with
+    /// no object that could be read fails with the first error. A transient
+    /// failure fails the page, so that the list is retried. With `direct`, it
+    /// lists only the objects in `folder` itself, not in a folder below it.
+    /// `Lists::list` calls it, so it is what loads each `prefetch` folder in a
+    /// hydration plan.
+    pub(crate) async fn list(
+        &self,
+        folder: &str,
+        direct: bool,
+        cursor: Option<&Cursor>,
+        max: Option<usize>,
+    ) -> Result<Listed> {
+        let mut request = (self.client.list_objects_v2())
+            .bucket(&self.bucket)
+            .prefix(folder);
+        if direct {
+            request = request.delimiter("/");
+        }
+        if let Some(max) = max {
+            let keys = i32::try_from(max.min(MAX_PAGE_KEYS)).unwrap_or(1000);
+            request = request.max_keys(keys);
+        }
+        if let Some(cursor) = cursor {
+            request = request.continuation_token(cursor.as_str());
+        }
+        let page = Box::pin(sent(LIST_OBJECTS, request.send())).await?;
+        let mut listed = Listed {
+            objects: Vec::new(),
+            next: page.next_continuation_token().map(Cursor::new),
+            skipped: Vec::new(),
+        };
+        // shortcut: each object is fetched in turn; fetch a few at a time
+        // when a prefetch of many small objects is too slow at start.
+        for object in page.contents() {
+            let Some(key) = object.key() else { continue };
+            if key.ends_with('/') {
+                continue;
+            }
+            let size = object.size().and_then(|size| u64::try_from(size).ok());
+            let why = match (self.path_of(key), size) {
+                (None, _) => Skip::NotAPath,
+                // An object over the limit is skipped from the size that the
+                // listing gives, so it is never downloaded.
+                (Some(_), Some(size)) if size > self.limit => Skip::OverLimit(size),
+                (Some(_), _) => match Box::pin(self.get(key)).await {
+                    Ok(object) => {
+                        listed.objects.push(object);
+                        continue;
+                    }
+                    Err(error) if error.is_transient() => return Err(error),
+                    Err(error) => Skip::Unreadable(error),
+                },
+            };
+            listed.skipped.push(Skipped {
+                key: key.to_string(),
+                why,
+            });
+        }
+        // A page of which no object could be read is the error of its first
+        // get, so that a source whose credentials may list but not get fails
+        // its hydration and does not show an empty folder.
+        let first_error = (listed.skipped.iter()).find_map(|skipped| match &skipped.why {
+            Skip::Unreadable(error) => Some(error.clone()),
+            _ => None,
+        });
+        match first_error {
+            Some(error) if listed.objects.is_empty() => Err(error),
+            _ => Ok(listed),
+        }
+    }
+
+    /// The object `key`, with its bytes. A key that the source does not show
+    /// is `NotFound`; an object over the limit is `Rejected`, and its body is
+    /// not read.
+    pub(crate) async fn get(&self, key: &str) -> Result<S3Object> {
+        let path = self.path_of(key).ok_or_else(|| {
+            BackendError::not_found().with_code(format!("{key} is not an object of this source"))
+        })?;
+        let request = self.client.get_object().bucket(&self.bucket).key(key);
+        let output = Box::pin(sent(GET_OBJECT, request.send())).await?;
+        let size = output
+            .content_length()
+            .and_then(|size| u64::try_from(size).ok())
+            .unwrap_or_default();
+        if size > self.limit {
+            return Err(too_large(key, size, self.limit));
+        }
+        let content_type = output.content_type().map(str::to_string);
+        let modified = output.last_modified().and_then(timestamp);
+        let body = output.body.collect().await.map_err(|error| {
+            BackendError::unavailable().with_code(format!("{GET_OBJECT} {key}: {error}"))
+        })?;
+        let mut object = S3Object::new(key.to_string(), path, body.into_bytes().to_vec());
+        object.content_type = content_type;
+        object.modified = modified;
+        Ok(object)
+    }
+}
+
+/// Why the mount does not download `key`. A refresh that gets it keeps the
+/// file that the mount holds.
+pub(crate) fn too_large(key: &str, size: u64, limit: u64) -> BackendError {
+    BackendError::rejected().with_code(format!(
+        "{key} is {size} bytes, over the source's max_object_bytes of {limit}, so it is not downloaded"
+    ))
+}
+
+fn timestamp(at: &aws_smithy_types::DateTime) -> Option<Timestamp> {
+    SystemTime::try_from(*at).ok().map(Timestamp)
+}
+
+/// `request`, in a `request` span that ends with the kind of its error, or as
+/// unsent when the request never left.
+async fn sent<T, E>(
+    api: &str,
+    request: impl Future<Output = std::result::Result<T, SdkError<E, Response>>>,
+) -> Result<T>
+where
+    E: ProvideErrorMetadata + std::error::Error + 'static,
+{
+    observed_request_with(
+        api,
+        async {
+            request
+                .await
+                .map_err(|error| (never_left(&error), backend_error(api, error)))
+        },
+        |(unsent, error)| if *unsent { UNSENT } else { error.kind.label() },
+    )
+    .await
+    .map_err(|(_, error)| error)
+}
+
+/// Whether `error` happened before any byte went to S3: the request could not
+/// be built, or the connector failed for a reason that is not the network,
+/// such as no credentials.
+fn never_left<E>(error: &SdkError<E, Response>) -> bool {
+    match error {
+        SdkError::ConstructionFailure(_) => true,
+        SdkError::DispatchFailure(failure) => failure
+            .as_connector_error()
+            .is_some_and(|connector| connector.is_other()),
+        _ => false,
+    }
+}
+
+/// `error` as a [`BackendError`]. An answer of S3 gets its kind from its HTTP
+/// status, because S3 names its errors with codes of its own, such as
+/// `NoSuchKey` and `SlowDown`.
+fn backend_error<E>(api: &str, error: SdkError<E, Response>) -> BackendError
+where
+    E: ProvideErrorMetadata + std::error::Error + 'static,
+{
+    let kind = match &error {
+        SdkError::ServiceError(context) => {
+            let detail = match (context.err().code(), context.err().message()) {
+                (Some(code), Some(message)) => format!("{api}: {code}: {message}"),
+                (Some(code), None) => format!("{api}: {code}"),
+                _ => format!("{api}: {}", DisplayErrorContext(context.err())),
+            };
+            return BackendError::from_status(context.raw().status().as_u16(), &detail);
+        }
+        SdkError::TimeoutError(_) => BackendError::timeout(),
+        SdkError::DispatchFailure(_) | SdkError::ResponseError(_) => BackendError::unavailable(),
+        SdkError::ConstructionFailure(_) => BackendError::validation(),
+        _ => BackendError::unavailable(),
+    };
+    kind.with_code(format!("{api}: {}", DisplayErrorContext(&error)))
+}

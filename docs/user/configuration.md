@@ -158,6 +158,7 @@ of the kind: `[sources.web]` of kind `gateway.web-search` is at
 | [`agentcore-memory`](#agentcore-memory) | An AgentCore Memory, directly or through a Gateway. |
 | [`mcp`](#mcp) | The tools of an MCP server. |
 | [`plugin`](#plugin) | A store that a program serves over the [plugin protocol](plugins.md). |
+| [`s3`](#s3) | The objects of an S3 bucket below a prefix, as the bucket keeps them. |
 | [`gateway.web-search`](#gateway-sources) | The web, through the `WebSearch` tool of a Gateway. |
 | [`gateway.bedrock-knowledge-bases`](#gateway-sources) | A Bedrock knowledge base, through the `Retrieve` tool of a Gateway. |
 | [`gateway.aws-context`](#gateway-sources) | An AWS Context knowledge graph, through the `AgenticRetrieve` tool of a Gateway. |
@@ -555,6 +556,89 @@ write.trajectory = {}
 Stash reads `env` again at each start of the plugin. A plugin starts again
 after it exits, and after it does not answer in 30 seconds. `write.trajectory`
 needs a plugin that ingests. Otherwise only this source fails to start.
+
+## `s3`
+
+An `s3` source shows the objects of a bucket below one prefix. Each object is
+a file with the bytes that the bucket keeps: text, images, PDFs, and archives
+alike.
+
+The path of the file is the source's folder, `s3/NAME/`, then the object's
+key without `prefix`. With the example below, the object whose key is
+`docs/runbooks/deploy.md` is the file `s3/team-files/runbooks/deploy.md`:
+
+| Part | From | Example |
+|---|---|---|
+| `s3/team-files/` | the kind and the name of the source | `[sources.team-files]` |
+| `runbooks/deploy.md` | the key, as the bucket keeps it, without `prefix` | `docs/runbooks/deploy.md` |
+
+The name of the source and the prefix are not related.
+
+```toml
+[sources.team-files]
+kind = "s3"
+description = "The team's runbooks and diagrams"
+bucket = "acme-team"
+region = "us-east-1"
+prefix = "docs/"
+auth = { sigv4 = { profile = "my-profile" } }
+prefetch = [{ from = "runbooks/", limit = 20 }]
+```
+
+| Key | Type | Required | Default | Description |
+|---|---|---:|---:|---|
+| `bucket` | string | yes | none | The bucket. |
+| `region` | string | yes | none | The region of the bucket, such as `us-east-1`. |
+| `prefix` | string | no | none | Show only the keys below this prefix, which ends with `/`. With none, the whole bucket shows. |
+| `auth` | table | yes | none | `{ sigv4 = {} }`, with an optional `profile`. See [AWS credentials](#aws-credentials). |
+| `endpoint` | string | no | none | A URL in place of the S3 endpoint of the region, such as a VPC endpoint. It takes the bucket in the path. |
+| `max_object_bytes` | integer | no | `10485760` (10 MiB) | The largest object that the mount downloads, checked from the listing's size. A larger object is not downloaded, and the daemon log names it. |
+| `prefetch` | list of tables | no | `[]` | See [S3 prefetch](#s3-prefetch). |
+
+- With no `prefetch`, the mount loads no object at start.
+- Each prefetched object is one download at each start, so `limit` is
+  required.
+- A refresh fetches each object again. An object that the bucket no longer
+  has leaves the mount.
+- A key that cannot be a path, such as `a//b` or one with a `..` part, does
+  not show.
+- An object that the credentials may not read, such as one under a KMS key
+  that the role cannot use, does not show, and the daemon log names it. A
+  listing of which no object can be read fails with why.
+- Two keys that differ only in case, such as `Deploy.md` and `deploy.md`, are
+  one name on a disk that ignores case. The second one gets `__` and a hash of
+  its key before its extension.
+
+The credentials need `s3:ListBucket` on the bucket, with a condition on the
+prefix, and `s3:GetObject` on the keys below the prefix:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {"Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::acme-team",
+     "Condition": {"StringLike": {"s3:prefix": ["docs/*"]}}},
+    {"Effect": "Allow", "Action": "s3:GetObject", "Resource": "arn:aws:s3:::acme-team/docs/*"}
+  ]
+}
+```
+
+### S3 prefetch
+
+`prefetch` selects the objects to load when a mount starts. With no
+`prefetch`, the mount loads no object. Each entry of `prefetch` is a table of
+these keys:
+
+```toml
+[[sources.team-files.prefetch]]
+from = "runbooks/"
+limit = 20
+```
+
+| Key | Type | Required | Default | Description |
+|---|---|---:|---:|---|
+| `from` | string | yes | none | A folder of the source, as its path, such as `runbooks/`, or as its whole key prefix, such as `docs/runbooks/`. It ends with `/`. A value that starts with `prefix` is a whole key, so a folder whose path itself starts with `prefix`, such as `docs/` in `docs/docs/`, needs its whole key. |
+| `limit` | integer | yes | none | The most objects to load from the folder, at least `1`. Each one is a download at each start, and the mount holds them all in memory until it places them, so `limit` times `max_object_bytes` should fit in memory. |
 
 ## The local store
 

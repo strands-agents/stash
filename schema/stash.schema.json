@@ -407,6 +407,29 @@
       "pattern": "^[a-z0-9-]+$",
       "type": "string"
     },
+    "S3Prefetch": {
+      "additionalProperties": false,
+      "description": "The objects below one folder of the source, to load at start.",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/NonBlank",
+          "description": "A folder of the source, as the mount shows it, for example `runbooks/`,\nor as its whole key prefix, for example `docs/runbooks/` with the prefix\n`docs/`. It ends with `/`.",
+          "title": "From"
+        },
+        "limit": {
+          "description": "The most objects to load. Each one is a download at each start.",
+          "format": "uint",
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "from",
+        "limit"
+      ],
+      "type": "object"
+    },
     "Secret": {
       "additionalProperties": false,
       "description": "Where a credential comes from: exactly one of `env` and `file`. A source's\n`bearer` and the `[telemetry.export]` credential both use it.",
@@ -982,6 +1005,104 @@
             "required": [
               "kind",
               "plugin"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "An S3 bucket, and the objects below one prefix. Each object's key below\nthe prefix is its path below the source's folder.",
+            "properties": {
+              "auth": {
+                "$ref": "#/$defs/EndpointAuth",
+                "description": "How each request is signed: `sigv4`, with a named profile or the\ndefault credential chain of the host.",
+                "title": "Auth",
+                "x-suggested": "sigv4"
+              },
+              "bucket": {
+                "$ref": "#/$defs/NonBlank",
+                "description": "The bucket to show, for example `acme-docs`.",
+                "title": "Bucket"
+              },
+              "description": {
+                "description": "What the source holds, for the agent. Its `_sources` file shows it.",
+                "title": "Description",
+                "type": "string"
+              },
+              "endpoint": {
+                "description": "The URL that each call goes to in place of the S3 endpoint of the\nregion, for example a VPC endpoint. It addresses the bucket in the\npath.",
+                "title": "Endpoint URL",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-advanced": true
+              },
+              "expiry_interval_seconds": {
+                "description": "Seconds after its last write or read when a file of this\nsource leaves the mount. 0 keeps each file. With none, the\ntop-level `expiry_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Expiry interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "const": "s3"
+              },
+              "max_object_bytes": {
+                "description": "The largest object that the mount downloads, in bytes, checked\nfrom the listing's size. A larger object is not downloaded. With\nnone, 10 MiB.",
+                "format": "uint64",
+                "minimum": 1,
+                "title": "Largest object (bytes)",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "x-advanced": true
+              },
+              "prefetch": {
+                "description": "What to load when the mount starts. With none, the mount loads\nnothing.",
+                "items": {
+                  "$ref": "#/$defs/S3Prefetch"
+                },
+                "title": "Prefetch",
+                "type": "array",
+                "x-advanced": true
+              },
+              "prefix": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Show only the keys below this prefix, for example `docs/`. It\nends with `/`. With none, the whole bucket shows.",
+                "title": "Prefix"
+              },
+              "refresh_interval_seconds": {
+                "description": "Seconds after a fetch when a record of this source is fetched\nagain. 0 never fetches it again. With none, the top-level\n`refresh_interval_seconds`.",
+                "format": "uint64",
+                "minimum": 0,
+                "title": "Refresh interval (seconds)",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "region": {
+                "$ref": "#/$defs/Region",
+                "description": "The region of the bucket, for example `us-east-1`.",
+                "title": "Region"
+              }
+            },
+            "required": [
+              "kind",
+              "bucket",
+              "region",
+              "auth"
             ],
             "type": "object"
           },

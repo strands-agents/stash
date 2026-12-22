@@ -78,6 +78,17 @@ settings = { user_id = "alice" }
 env = { MEM0_API_KEY = { command = ["op", "read", "op://me/mem0/api-key"] }, MEM0_ORG = { from_env = "MEM0_ORG" }, MEM0_REGION = "us" }
 write.trajectory = {}
 
+[sources.team-files]
+kind = "s3"
+description = "The team's runbooks and diagrams"
+bucket = "acme-team"
+region = "us-east-1"
+prefix = "docs/"
+auth = { sigv4 = { profile = "my-profile" } }
+endpoint = "https://bucket.vpce-REPLACE-ME.s3.us-east-1.vpce.amazonaws.com"
+max_object_bytes = 10485760
+prefetch = [{ from = "runbooks/", limit = 20 }]
+
 [sources.web-search]
 kind = "gateway.web-search"
 description = "Live web search"
