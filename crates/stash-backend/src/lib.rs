@@ -69,7 +69,7 @@ pub use events::{
 };
 pub use excerpt::{QueryTerms, excerpt, keywords, truncate};
 pub use file_projection::{
-    AddFilters, AdditionalFile, Fields, FileProjection, Templates, Timestamp,
+    AddFilters, AdditionalFile, Body, Fields, FileProjection, Templates, Timestamp,
 };
 pub use hydration::{HydrationPlan, Step};
 pub use jsonrpc::RpcError;
@@ -86,7 +86,10 @@ pub use retry::ATTEMPT_TIMEOUT;
 pub use source::{SharedClients, Source};
 pub use tier::{Tier, tier_of};
 pub use tool_call::{ToolCall, ToolUse, tool_uses};
-pub use tool_result::{CallFailure, CallFolder, RESULTS_FOLDER};
+pub use tool_result::{
+    CallFailure, CallFolder, Invocation, InvokeResult, Presentation, ProjectedRecord,
+    RESULTS_FOLDER, RecordRole, RenderedRecord, project,
+};
 pub use tools::{ContentBlock, TOOLS_FOLDER, ToolDescriptor, ToolEntry, ToolOutput};
 pub use types::{
     BackendEntry, BackendId, Content, Cursor, FilterOp, FilterValue, ListRequest, MetadataFilter,

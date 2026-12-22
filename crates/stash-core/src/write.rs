@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use stash_backend::{BackendErrorKind, CallFolder};
-use stash_path::{BackendFilePath, MountRoot, StashFilePath};
+use stash_path::{MountRoot, StashFilePath};
 use tokio::sync::Mutex;
 use tokio::task::spawn_blocking;
 
 use crate::disk::{self, MountDir};
 use crate::index::{Change, Compacted, Index, Key, Placed};
-use crate::sources::{SourceSpec, folder_files, refetch};
+use crate::sources::{SourceSpec, refetch};
 
 /// The most due records that one pass of [`refresh`] fetches before it
 /// writes them.
@@ -48,18 +48,40 @@ pub async fn write(index: &mut Index, dir: &MountDir, change: Change) -> Result<
 /// What [`write_call_result`] wrote.
 #[derive(Debug)]
 pub struct CallWritten {
-    /// The mount path of each file on disk.
-    pub placed: Vec<StashFilePath>,
-    /// The path below the source root of each file that is larger than
-    /// `max_file_bytes`, so that the mount keeps none of it.
-    pub too_large: Vec<BackendFilePath>,
+    /// What the mount did with each record of the call, in the order of
+    /// `CallFolder::records`.
+    pub outcomes: Vec<CallOutcome>,
     /// The largest file that the mount saves, 25% of `cache_max_bytes`.
     pub max_file_bytes: usize,
 }
 
-/// Write a tool call's result under the source at `root`, as snapshots that no
-/// fetch can reproduce. Paths are relative to `root`. A file with a bad or
-/// taken path is skipped with a warning.
+/// What the mount did with one record of a tool call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallOutcome {
+    /// Its file is on disk, at this mount path.
+    Placed(StashFilePath),
+    /// It is larger than `max_file_bytes`, so the mount keeps none of it.
+    TooLarge,
+    /// The mount did not place it for another reason, which the log names:
+    /// its path is taken, or it has no content.
+    NotPlaced,
+}
+
+impl CallWritten {
+    /// The mount path of each file on disk.
+    pub fn placed(&self) -> impl Iterator<Item = &StashFilePath> {
+        self.outcomes.iter().filter_map(|outcome| match outcome {
+            CallOutcome::Placed(path) => Some(path),
+            _ => None,
+        })
+    }
+}
+
+/// Write a tool call's result under the source at `root`: each snapshot
+/// record as a file that no fetch can reproduce, and each other record as a
+/// record, which keeps the path of a record already placed and refreshes as
+/// any other. Paths are relative to `root`. A file with a bad or taken path is
+/// skipped with a warning.
 pub async fn write_call_result(
     sources: &[SourceSpec],
     files: &Mutex<Option<Index>>,
@@ -76,34 +98,60 @@ pub async fn write_call_result(
         return Err(STOPPED.to_string());
     };
     let mut change = Change::default();
-    let (mut placed, mut too_large) = (Vec::new(), Vec::new());
     let (now, wall) = (now(), SystemTime::now());
     let max_file_bytes = index.max_bytes() / CALL_FILES_PER_CACHE;
-    for (path, bytes) in folder_files(root, folder) {
-        let outcome = if bytes.len() > max_file_bytes {
-            index.refuse_snapshot(&mut change, source, &path)
-        } else {
-            index.insert_snapshot(&mut change, source, &path, bytes, now, wall)
+    let mut outcomes = Vec::new();
+    for record in &folder.records {
+        let entry = &record.entry;
+        let bytes = entry
+            .content
+            .as_ref()
+            .map_or(0, |content| content.bytes.len());
+        let outcome = match (&entry.content, record.snapshot) {
+            (Some(_), true) if bytes > max_file_bytes => {
+                index.refuse_snapshot(&mut change, source, &entry.path)
+            }
+            (Some(content), true) => index.insert_snapshot(
+                &mut change,
+                source,
+                &entry.path,
+                std::sync::Arc::clone(&content.bytes),
+                now,
+                wall,
+            ),
+            _ if bytes > max_file_bytes => index.refuse_record(&mut change, source, &entry.id),
+            _ => index.insert(&mut change, source, entry.clone(), now, wall),
         };
-        match outcome {
-            Placed::At(placed_at) => placed.push(placed_at),
+        let path = &entry.path;
+        outcomes.push(match outcome {
+            Placed::At(placed_at) => CallOutcome::Placed(placed_at),
             Placed::TooLarge => {
                 tracing::warn!(
                     "{root}: not placing {path:?}: it is larger than {max_file_bytes} bytes, \
                      {}% of cache_max_bytes",
                     100 / CALL_FILES_PER_CACHE
                 );
-                too_large.push(path);
+                CallOutcome::TooLarge
             }
-            _ => tracing::warn!("{root}: not placing {path:?}: the path is taken"),
-        }
+            Placed::Taken => {
+                tracing::warn!("{root}: not placing {path:?}: the path is taken");
+                CallOutcome::NotPlaced
+            }
+            other => {
+                tracing::warn!("{root}: not placing {path:?}: {other:?}");
+                CallOutcome::NotPlaced
+            }
+        });
     }
     write(index, dir, change).await?;
     // A file whose path held what someone else made is not on disk.
-    placed.retain(|path| index.holds(path));
+    for outcome in &mut outcomes {
+        if matches!(outcome, CallOutcome::Placed(path) if !index.holds(path)) {
+            *outcome = CallOutcome::NotPlaced;
+        }
+    }
     Ok(CallWritten {
-        placed,
-        too_large,
+        outcomes,
         max_file_bytes,
     })
 }

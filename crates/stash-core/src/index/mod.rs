@@ -294,6 +294,26 @@ impl Index {
         Placed::TooLarge
     }
 
+    /// Place no newer copy of the record `id` of `source`, because it is too
+    /// large. The older copy of the record leaves the index, so that no reader
+    /// takes it for the newer one, as [`refuse_snapshot`](Self::refuse_snapshot)
+    /// does for a snapshot.
+    pub(crate) fn refuse_record(
+        &mut self,
+        change: &mut Change,
+        source: usize,
+        id: &BackendId,
+    ) -> Placed {
+        self.remove_record(
+            change,
+            &Key {
+                source,
+                id: id.clone(),
+            },
+        );
+        Placed::TooLarge
+    }
+
     /// The mount path of a snapshot of `source` at `path`, when the path is
     /// free or holds an older snapshot of `source`.
     fn snapshot_path(&self, source: usize, path: &BackendFilePath) -> Option<StashFilePath> {

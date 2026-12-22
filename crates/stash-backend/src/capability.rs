@@ -3,13 +3,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
-use serde_json::Value;
-
 use crate::error::Result;
 use crate::events::{NoteCopy, TrajectoryBatch};
 use crate::file_projection::FileProjection;
 use crate::source::Source;
-use crate::tools::{ToolDescriptor, ToolOutput};
+use crate::tool_result::{Invocation, InvokeResult};
+use crate::tools::ToolDescriptor;
 use crate::types::{BackendId, ListRequest, Page, Scored, SearchRequest};
 
 /// One thing that a source can do.
@@ -169,7 +168,7 @@ impl Default for Grouping {
 #[diagnostic::on_unimplemented(
     message = "`{Self}` declares `invoke` in `CAPABILITIES`, but it does not implement `Invokes`",
     label = "add `impl Invokes for {Self}`",
-    note = "`Invokes` has two methods: `fn tools(&self) -> Vec<ToolDescriptor>` and `async fn invoke(&self, tool: &str, input: &Value) -> Result<ToolOutput>`",
+    note = "`Invokes` has two methods: `fn tools(&self) -> Vec<ToolDescriptor>` and `async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult>`",
     note = "if this kind cannot call tools, remove `.invoke()` from `CAPABILITIES`"
 )]
 pub trait Invokes: Source {
@@ -180,12 +179,18 @@ pub trait Invokes: Source {
     /// agent reads it.
     fn tools(&self) -> Vec<ToolDescriptor>;
 
-    /// Calls `tool` with `input` one time, and gives its answer, also an
-    /// answer that says the tool failed (`is_error`). An error means that no
-    /// answer came. `Mounted` calls it only for a tool of `tools`, ends it
-    /// after [`MAX_CALL_DURATION`], and makes the files of the answer or of
-    /// the error.
-    fn invoke(&self, tool: &str, input: &Value) -> impl Future<Output = Result<ToolOutput>> + Send;
+    /// Calls `call.tool` once and returns its answer as records, which
+    /// `Mounted` turns into files.
+    ///
+    /// - A kind with no layout of its own returns
+    ///   [`project`](crate::project) of the answer.
+    /// - An answer in which the tool says it failed is still `Ok`.
+    /// - `Err` means no answer came; `Mounted` then writes a folder that says
+    ///   why.
+    ///
+    /// `Mounted` only calls it for a tool listed by `tools`, and stops it
+    /// after [`MAX_CALL_DURATION`].
+    fn invoke(&self, call: &Invocation<'_>) -> impl Future<Output = Result<InvokeResult>> + Send;
 }
 
 /// The longest that one tool call takes, the wait for a session and its
@@ -202,7 +207,7 @@ type IngestFn<S> = for<'a> fn(&'a S, WriteItem<'a>) -> BoxFuture<'a, BackendId>;
 type DestinationFn<S> = fn(&<S as Source>::Config, WriteBack) -> Option<Vec<String>>;
 type GroupingFn<S> = fn(&S) -> Grouping;
 type ToolsFn<S> = fn(&S) -> Vec<ToolDescriptor>;
-type InvokeFn<S> = for<'a> fn(&'a S, &'a str, &'a Value) -> BoxFuture<'a, ToolOutput>;
+type InvokeFn<S> = for<'a> fn(&'a S, &'a Invocation<'a>) -> BoxFuture<'a, InvokeResult>;
 type OffersFn<S> = fn(&S, Capability) -> bool;
 
 /// What a kind can do: one function pointer for each capability trait that it
@@ -283,7 +288,7 @@ impl<S: Source> CapabilitySet<S> {
     where
         S: Invokes,
     {
-        self.invoke = Some(|source, tool, input| Box::pin(source.invoke(tool, input)));
+        self.invoke = Some(|source, call| Box::pin(source.invoke(call)));
         self.tools = Some(S::tools);
         self
     }

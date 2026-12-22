@@ -6,9 +6,10 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use stash_backend::{
-    BackendDirPath, BackendError, CapabilitySet, FileName, FileProjection, Invokes, NonBlank,
-    Result, Scored, SearchRequest, Searches, SharedClients, Source, TemplateEnvironment, Templates,
-    Timestamp, ToolDescriptor, ToolOutput, content_id, day_folder_name,
+    BackendDirPath, BackendError, CapabilitySet, FileName, FileProjection, Invocation,
+    InvokeResult, Invokes, NonBlank, Result, Scored, SearchRequest, Searches, SharedClients,
+    Source, TemplateEnvironment, Templates, Timestamp, ToolDescriptor, content_id, day_folder_name,
+    project,
 };
 
 use crate::target::{McpTarget, decode, text_only};
@@ -285,8 +286,11 @@ impl Invokes for AwsContext {
             .collect()
     }
 
-    async fn invoke(&self, tool: &str, input: &Value) -> Result<ToolOutput> {
-        self.target.invoke(tool, input).await
+    async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult> {
+        Ok(project(
+            call,
+            &self.target.invoke(call.tool, call.input).await,
+        ))
     }
 }
 

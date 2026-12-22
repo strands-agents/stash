@@ -46,6 +46,15 @@ pub trait FileProjection: Fields + Send + Sync {
     fn note_key(&self) -> Option<&str> {
         None
     }
+    /// The file of the record: its body template rendered, or its bytes as
+    /// they are. The preview template renders either way.
+    fn body(&self) -> Body<'_> {
+        Body::Template
+    }
+    /// A record that no refresh fetches again.
+    fn snapshot(&self) -> bool {
+        false
+    }
 }
 
 /// The serialized fields of a record, which its templates read. Each type
@@ -65,8 +74,20 @@ pub type AddFilters = fn(&mut Environment<'static>);
 
 /// The body and the preview of the files of one record type, as minijinja
 /// templates.
+/// What a record's file is ([`FileProjection::body`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Body<'a> {
+    /// The body template of the record's [`Templates`], rendered with its
+    /// fields.
+    Template,
+    /// These bytes, as they are, also when they are not text. Its preview
+    /// template renders with no `body`.
+    Raw(&'a [u8]),
+}
+
 pub struct Templates {
-    pub(crate) body: &'static str,
+    /// `None` for a record whose file is always [`Body::Raw`].
+    pub(crate) body: Option<&'static str>,
     pub(crate) preview: &'static str,
     pub(crate) filters: Option<AddFilters>,
     pub(crate) parsed: OnceLock<Result<Environment<'static>, BackendError>>,
@@ -95,7 +116,18 @@ impl Templates {
 
     pub const fn new(body: &'static str, preview: &'static str) -> Self {
         Templates {
-            body,
+            body: Some(body),
+            preview,
+            filters: None,
+            parsed: OnceLock::new(),
+        }
+    }
+
+    /// Only a preview template, for a record whose file is always
+    /// [`Body::Raw`], so it needs no body template.
+    pub const fn preview_only(preview: &'static str) -> Self {
+        Templates {
+            body: None,
             preview,
             filters: None,
             parsed: OnceLock::new(),
