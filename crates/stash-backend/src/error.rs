@@ -47,13 +47,18 @@ pub enum BackendErrorKind {
     #[error("rejected by the service")]
     Rejected,
 
+    /// The object is over a size limit, such as the `max_object_bytes` of a
+    /// source, so it is not read. Terminal: a retry does not make it smaller.
+    #[error("resource exceeds size limit")]
+    ResourceTooLarge,
+
     /// Terminal, unclassified.
     #[error("backend error")]
     Other,
 }
 
 impl BackendErrorKind {
-    pub const ALL: [BackendErrorKind; 10] = [
+    pub const ALL: [BackendErrorKind; 11] = [
         BackendErrorKind::NotFound,
         BackendErrorKind::AccessDenied,
         BackendErrorKind::Throttled,
@@ -63,6 +68,7 @@ impl BackendErrorKind {
         BackendErrorKind::Malformed,
         BackendErrorKind::Unsupported,
         BackendErrorKind::Rejected,
+        BackendErrorKind::ResourceTooLarge,
         BackendErrorKind::Other,
     ];
 
@@ -216,6 +222,10 @@ impl BackendError {
 
     pub fn rejected() -> Self {
         Self::new(BackendErrorKind::Rejected)
+    }
+
+    pub fn resource_too_large() -> Self {
+        Self::new(BackendErrorKind::ResourceTooLarge)
     }
 
     pub fn other() -> Self {

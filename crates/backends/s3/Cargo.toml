@@ -1,0 +1,27 @@
+[package]
+name = "stash-backend-s3"
+description = "An S3 bucket as a source: each object below a prefix, at its key, as the bucket keeps it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+stash-backend = { workspace = true }
+serde = { workspace = true }
+schemars = { workspace = true }
+tracing = { workspace = true }
+
+aws-config = "1"
+aws-sdk-s3 = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-smithy-runtime-api = "1"
+aws-smithy-types = "1"
+
+[dev-dependencies]
+aws-credential-types = "1"
+stash-backend = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+toml = { workspace = true }
+
+[lints]
+workspace = true

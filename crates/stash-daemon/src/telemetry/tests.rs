@@ -416,6 +416,7 @@ mod contract {
             | BackendErrorKind::Validation
             | BackendErrorKind::Unsupported
             | BackendErrorKind::Rejected
+            | BackendErrorKind::ResourceTooLarge
             | BackendErrorKind::Throttled => "4xx",
             BackendErrorKind::Unavailable
             | BackendErrorKind::Timeout
@@ -424,13 +425,14 @@ mod contract {
         }
     }
 
-    const KINDS: [BackendErrorKind; 10] = [
+    const KINDS: [BackendErrorKind; 11] = [
         BackendErrorKind::NotFound,
         BackendErrorKind::AccessDenied,
         BackendErrorKind::Validation,
         BackendErrorKind::Unsupported,
         BackendErrorKind::Throttled,
         BackendErrorKind::Rejected,
+        BackendErrorKind::ResourceTooLarge,
         BackendErrorKind::Unavailable,
         BackendErrorKind::Timeout,
         BackendErrorKind::Malformed,

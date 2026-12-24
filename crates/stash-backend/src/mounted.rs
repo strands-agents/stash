@@ -838,6 +838,7 @@ mod tests {
                 "malformed",
                 "unsupported",
                 "rejected",
+                "resource_too_large",
                 "other",
             ]
         );

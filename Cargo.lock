@@ -3167,6 +3167,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "stash-backend-s3"
+version = "0.0.0"
+dependencies = [
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-s3",
+ "aws-smithy-runtime-api",
+ "aws-smithy-types",
+ "schemars",
+ "serde",
+ "stash-backend",
+ "tokio",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "stash-cli"
 version = "0.0.0"
 dependencies = [
@@ -3213,6 +3230,7 @@ dependencies = [
  "stash-backend-local",
  "stash-backend-mcp",
  "stash-backend-plugin",
+ "stash-backend-s3",
  "stash-path",
  "stash-sync",
  "toml",
