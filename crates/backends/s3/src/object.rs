@@ -28,6 +28,10 @@ pub struct S3Object {
     pub(crate) path: BackendFilePath,
     #[serde(skip)]
     pub(crate) bytes: Vec<u8>,
+    /// The `stash_key` of an object that is the copy of a note, from its
+    /// metadata.
+    #[serde(skip)]
+    pub(crate) note_key: Option<String>,
 }
 
 impl S3Object {
@@ -43,6 +47,7 @@ impl S3Object {
             modified: None,
             path,
             bytes,
+            note_key: None,
         }
     }
 }
@@ -66,6 +71,10 @@ impl FileProjection for S3Object {
 
     fn updated_at(&self) -> Option<Timestamp> {
         self.modified
+    }
+
+    fn note_key(&self) -> Option<&str> {
+        self.note_key.as_deref()
     }
 
     fn body(&self) -> Body<'_> {

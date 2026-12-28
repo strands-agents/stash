@@ -317,6 +317,8 @@ write.notes.namespace = "/notes/alice/"   # keep a copy of each note here
 | `write.trajectory.actor` | `agentcore-memory` | Sends each turn and tool call of the agent, as this actor. |
 | `write.notes.namespace` | `agentcore-memory` | Keeps a copy of each note of the [local store](#the-local-store) in this namespace. |
 | `write.trajectory = {}` | `plugin` | Sends each turn to the plugin. |
+| `write.trajectory.prefix` | `s3` | Writes each batch of turns below this prefix. |
+| `write.notes.prefix` | `s3` | Keeps a copy of each note of the local store below this prefix. |
 
 No other kind writes back. Each value can be a literal or a template. More than
 one source can write back, and each gets each turn. To change a `write` table
@@ -332,6 +334,24 @@ it. The record has the metadata `stash_key = "STORE_ID:SESSION/SLUG"`, or
 shows it only as its file in `local/memories/`. Another mount shows the copy as
 any record.
 
+An `s3` source writes each batch of turns as one object,
+`<prefix><date>/<session>/<token>.json`, in the shape that a plugin's
+[`ingest`](plugins.md) takes: `token`, `session`, and each turn's `id`,
+`role`, `text`, and `at`. A retry of the batch writes the same key. It keeps
+each note as one object, `<prefix><store-id>/<session>/<slug>.md`, or
+`<prefix><store-id>/<slug>.md` for a note with no session, with the metadata
+`stash-key = "STORE_ID:SESSION/SLUG"`, so the copy of a note that the source
+reads back is a note, as a memory's record is.
+
+A write prefix is a key prefix that ends with `/`. It can be a subfolder of
+the source's `prefix`, such as `docs/stash/` for `prefix = "docs/"`, or
+separate from it, such as `stash/`. It cannot contain `prefix`. A source with
+no `prefix` reads the whole bucket, and it can write back too. Notes below a
+separate prefix are not read back. The two write prefixes cannot overlap: use
+`stash/turns/` and `stash/notes/`, for example. The source hides every key
+below `write.trajectory.prefix`, so the turns that Stash writes never come back
+into the mount. A `prefetch` folder cannot be inside that prefix or contain it.
+
 Each user prompt is a `USER` turn, and each reply is an `ASSISTANT` turn, in
 plain text. Thinking blocks and empty messages are not sent. Each tool request
 and result is a `TOOL` turn, as one JSON object:
@@ -344,7 +364,7 @@ and result is a `TOOL` turn, as one JSON object:
 A tool result holds all of the text that the tool returned, for example the
 whole text of a file that the agent read. Claude Code results drop images and
 tool references. A Codex result has no `is_error`. A turn over 100,000 bytes
-goes in more than one piece. Write back only to a memory that may hold the
+goes in more than one piece. Write back only to a source that may hold the
 files and the command output of the session.
 
 ## `agentcore-memory`
@@ -594,6 +614,7 @@ prefetch = [{ from = "runbooks/", limit = 20 }]
 | `endpoint` | string | no | none | A URL in place of the S3 endpoint of the region, such as a VPC endpoint. It takes the bucket in the path. |
 | `max_object_bytes` | integer | no | `10485760` (10 MiB) | The largest object that the mount downloads, checked from the listing's size. A larger object is not downloaded, and the daemon log names it. |
 | `prefetch` | list of tables | no | `[]` | See [S3 prefetch](#s3-prefetch). |
+| `write` | table | no | none | See [Write-back](#write-back). |
 
 - With no `prefetch`, the mount loads no object at start.
 - Each prefetched object is one download when the mount has none of the
@@ -634,6 +655,9 @@ prefix, and `s3:GetObject` on the keys below the prefix:
   ]
 }
 ```
+
+A source that writes back also needs `s3:PutObject` on the keys below each
+write prefix, such as `arn:aws:s3:::acme-team/stash/*`.
 
 ### S3 prefetch
 

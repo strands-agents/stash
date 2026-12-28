@@ -2,22 +2,38 @@
 
 use stash_backend::{
     BackendDirPath, BackendError, BackendId, CapabilitySet, EndpointAuth, FileProjection, Gets,
-    HydrationPlan, Invocation, InvokeResult, Invokes, ListRequest, Lists, NamespaceScope, Page,
-    Result, SharedClients, Source, ToolDescriptor,
+    HydrationPlan, Ingests, Invocation, InvokeResult, Invokes, ListRequest, Lists, NamespaceScope,
+    Page, Result, SharedClients, Source, ToolDescriptor, WriteBack, WriteItem,
 };
 
 use crate::config::S3Config;
 use crate::ops::{S3Ops, Skip, Skipped};
-use crate::tool;
+use crate::{tool, write};
 
 pub struct S3 {
     config: S3Config,
     ops: S3Ops,
 }
 
+impl S3 {
+    /// The source of `config`, with the calls of `sdk`, which show no key
+    /// below the prefix of the turns that it writes.
+    fn of(config: S3Config, sdk: &aws_config::SdkConfig) -> S3 {
+        let ops = S3Ops::new(
+            sdk,
+            &config.bucket,
+            config.read_prefix(),
+            config.max_object_bytes(),
+            config.endpoint.as_deref(),
+        )
+        .with_hidden(config.hidden_prefixes());
+        S3 { config, ops }
+    }
+}
+
 impl Source for S3 {
     type Config = S3Config;
-    const CAPABILITIES: CapabilitySet<Self> = CapabilitySet::new().list().get().invoke();
+    const CAPABILITIES: CapabilitySet<Self> = CapabilitySet::new().list().get().ingest().invoke();
 
     fn validate_config(config: &S3Config) -> std::result::Result<(), String> {
         config.check()
@@ -31,14 +47,7 @@ impl Source for S3 {
             .aws(credentials)
             .sdk_config(config.region.as_str())
             .await;
-        let ops = S3Ops::new(
-            &sdk,
-            &config.bucket,
-            config.read_prefix(),
-            config.max_object_bytes(),
-            config.endpoint.as_deref(),
-        );
-        Ok(S3 { config, ops })
+        Ok(S3::of(config, &sdk))
     }
 
     fn source_description(&self) -> Option<String> {
@@ -134,6 +143,53 @@ fn skip_lines(config: &S3Config, folder: &str, skipped: &[Skipped]) -> Vec<Strin
 impl Gets for S3 {
     async fn get(&self, id: &BackendId) -> Result<Box<dyn FileProjection>> {
         Ok(Box::new(Box::pin(self.ops.get(id)).await?))
+    }
+}
+
+impl Ingests for S3 {
+    /// The bucket, its region, and the endpoint that each write goes to, and
+    /// the prefix of `what`.
+    fn destination(config: &S3Config, what: WriteBack) -> Option<Vec<String>> {
+        let write = match what {
+            WriteBack::Trajectory => config.write.trajectory.as_ref()?,
+            WriteBack::Notes => config.write.notes.as_ref()?,
+        };
+        Some(vec![
+            config.bucket.to_string(),
+            config.region.as_str().to_string(),
+            config.endpoint.clone().unwrap_or_default(),
+            write.prefix.to_string(),
+        ])
+    }
+
+    async fn ingest(&self, item: WriteItem<'_>) -> Result<BackendId> {
+        let (key, body, content_type, note_key) = match item {
+            WriteItem::Trajectory(batch) => {
+                let write = self.config.write.trajectory.as_ref().ok_or_else(|| {
+                    BackendError::unsupported().with_code("this source writes no turns")
+                })?;
+                let token = batch.token_for(&[&self.config.bucket, &write.prefix]);
+                let (key, body) = write::turns(&write.prefix, &token, batch)?;
+                (key, body, "application/json", None)
+            }
+            WriteItem::Note { note, record } => {
+                let write = self.config.write.notes.as_ref().ok_or_else(|| {
+                    BackendError::unsupported().with_code("this source takes no notes")
+                })?;
+                let key = match record {
+                    Some(record) => record.to_string(),
+                    None => write::note_key(&write.prefix, note),
+                };
+                (
+                    key,
+                    note.text.clone().into_bytes(),
+                    "text/markdown",
+                    Some(note.key()),
+                )
+            }
+        };
+        Box::pin(self.ops.put(&key, body, content_type, note_key.as_deref())).await?;
+        Ok(BackendId::from(key))
     }
 }
 
@@ -537,6 +593,112 @@ mod tests {
         assert_eq!(no.kind, BackendErrorKind::AccessDenied);
     }
 
+    fn writer(stub: &StubEndpoint) -> S3 {
+        let config: S3Config = toml::from_str(&format!(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = {{ sigv4 = {{}} }}\nendpoint = \"{}\"\nwrite.trajectory = {{ prefix = \"stash/turns/\" }}\nwrite.notes = {{ prefix = \"stash/notes/\" }}\n",
+            stub.base_url()
+        ))
+        .unwrap();
+        let ops = S3Ops::new(&sdk(), "acme", "docs/", 100, Some(stub.base_url()));
+        S3 { config, ops }
+    }
+
+    #[tokio::test]
+    async fn a_batch_sent_again_writes_the_same_key_and_a_note_update_writes_its_record() {
+        let stub = StubEndpoint::serving(vec![
+            StubResponse::status(200, ""),
+            StubResponse::status(200, ""),
+            StubResponse::status(200, ""),
+        ])
+        .await;
+        let source = writer(&stub);
+        let at = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_796_000_000);
+        let batch = stash_backend::TrajectoryBatch::new(
+            stash_backend::SessionId::try_from("sess-1".to_string()).unwrap(),
+            vec![stash_backend::Turn::new(
+                stash_backend::Role::User,
+                "hi",
+                at,
+                "msg_01",
+            )],
+        );
+        let note = stash_backend::NoteCopy {
+            store: "store-1".into(),
+            name: "sess-1/deploy-steps".into(),
+            text: "# Deploy steps".into(),
+            saved_at: at,
+        };
+        // Not the key that a new copy would get, so the update shows that it
+        // writes its record.
+        let record = BackendId::from("stash/notes/old-store/sess-1/deploy-steps.md");
+
+        let first = source.ingest(WriteItem::Trajectory(&batch)).await.unwrap();
+        let again = source.ingest(WriteItem::Trajectory(&batch)).await.unwrap();
+        let updated = source
+            .ingest(WriteItem::Note {
+                note: &note,
+                record: Some(&record),
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(first, again, "a retry writes the same object");
+        assert!(
+            first.starts_with("stash/turns/2026-11-30/sess-1/"),
+            "{first}"
+        );
+        assert_eq!(updated, record);
+        let calls = stub.requests();
+        assert_eq!(calls[0].method, "PUT");
+        assert!(
+            calls[0].path.starts_with(&format!("/acme/{first}")),
+            "{}",
+            calls[0].path
+        );
+        assert!(
+            calls[0].body.contains("\"session\":\"sess-1\""),
+            "{}",
+            calls[0].body
+        );
+        assert!(
+            calls[2]
+                .path
+                .starts_with("/acme/stash/notes/old-store/sess-1/deploy-steps.md"),
+            "{}",
+            calls[2].path
+        );
+        assert_eq!(calls[2].body, "# Deploy steps");
+        assert_eq!(
+            calls[2].header("x-amz-meta-stash-key"),
+            Some("store-1:sess-1/deploy-steps"),
+            "the copy of a note names its note"
+        );
+        assert_eq!(
+            calls[0].header("x-amz-meta-stash-key"),
+            None,
+            "a batch of turns names no note"
+        );
+    }
+
+    #[test]
+    fn each_write_back_has_its_own_destination_and_none_without_its_prefix() {
+        let config: S3Config = toml::from_str(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = { sigv4 = {} }\nwrite.notes = { prefix = \"stash/notes/\" }\n",
+        )
+        .unwrap();
+
+        assert_eq!(S3::destination(&config, WriteBack::Trajectory), None);
+        assert_eq!(
+            S3::destination(&config, WriteBack::Notes),
+            Some(vec![
+                "acme".into(),
+                "us-east-1".into(),
+                String::new(),
+                "stash/notes/".into()
+            ])
+        );
+    }
+
     #[tokio::test]
     async fn get_object_makes_the_file_and_the_record_of_its_key_as_a_listing_does() {
         use stash_backend::{AnySource, Intervals, Mounted};
@@ -833,6 +995,112 @@ mod tests {
             "a cursor names its page"
         );
         assert!(stub.requests().is_empty());
+    }
+
+    /// A source of `docs/` that writes its turns to `docs/stash/`, a folder
+    /// inside its prefix.
+    fn writing_inside(stub: &StubEndpoint) -> S3 {
+        let config: S3Config = toml::from_str(&format!(
+            "bucket = \"acme\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = {{ sigv4 = {{}} }}\nendpoint = \"{}\"\nmax_object_bytes = 100\nwrite.trajectory = {{ prefix = \"docs/stash/\" }}\n",
+            stub.base_url()
+        ))
+        .unwrap();
+        // The constructor of `init`, so these tests check the hiding that ships.
+        S3::of(config, &sdk())
+    }
+
+    #[tokio::test]
+    async fn a_listing_leaves_out_the_folder_that_stash_writes_to_and_downloads_none_of_it() {
+        let stub = StubEndpoint::serving(vec![
+            listing(
+                &[
+                    ("docs/runbooks/Deploy.md", 8),
+                    ("docs/stash/build-steps.md", 5),
+                ],
+                None,
+            ),
+            object("# Deploy", "text/markdown"),
+        ])
+        .await;
+        let source = writing_inside(&stub);
+
+        let page = source
+            .list(&ListRequest::new().with_limit(NonZeroUsize::new(10).unwrap()))
+            .await
+            .unwrap();
+
+        let ids: Vec<&str> = page.items.iter().map(|record| record.id()).collect();
+        assert_eq!(ids, ["docs/runbooks/Deploy.md"]);
+        assert_eq!(stub.requests().len(), 2, "one listing and one download");
+    }
+
+    #[tokio::test]
+    async fn list_objects_and_get_object_do_not_show_the_folder_that_stash_writes_to() {
+        use stash_backend::{AnySource, Intervals, Mounted};
+        let stub = StubEndpoint::serving(vec![listing_with_folders(
+            &[("docs/Deploy.md", 8)],
+            &["docs/runbooks/", "docs/stash/"],
+        )])
+        .await;
+        let s3 = writing_inside(&stub);
+        let writes = S3::CAPABILITIES.write_backs(&s3.config);
+        let mounted = Mounted::new(s3, Intervals::default(), &writes);
+        let call = |tool: &'static str, input: serde_json::Value| {
+            let mounted = &mounted;
+            async move {
+                mounted
+                    .invoke(tool, &input, std::time::SystemTime::UNIX_EPOCH)
+                    .await
+                    .unwrap()
+            }
+        };
+
+        let top = call("list_objects", serde_json::json!({})).await;
+        let into = call("list_objects", serde_json::json!({ "folder": "stash/" })).await;
+        let note = call(
+            "get_object",
+            serde_json::json!({ "path": "stash/build-steps.md" }),
+        )
+        .await;
+
+        let [page] = top.records.as_slice() else {
+            panic!("one page: {:?}", top.records);
+        };
+        let page = String::from_utf8(page.entry.content.as_ref().unwrap().bytes.to_vec()).unwrap();
+        assert!(page.contains("- `runbooks/`"), "{page}");
+        assert!(!page.contains("stash/"), "{page}");
+        assert!(into.is_error(), "{}", into.summary);
+        assert!(into.summary.contains("Stash writes to"), "{}", into.summary);
+        assert!(note.is_error(), "{}", note.summary);
+        assert_eq!(stub.requests().len(), 1, "only the first listing is a call");
+    }
+
+    #[tokio::test]
+    async fn the_copy_of_a_note_that_the_source_reads_back_names_its_note() {
+        let note = object("# Build steps", "text/markdown")
+            .with_header("x-amz-meta-stash-key", "3f9c0d:sess-1/build-steps");
+        let stub = StubEndpoint::serving(vec![note, object("# Deploy", "text/markdown")]).await;
+        let source = source(&stub, 100);
+
+        let copy = source
+            .get(&BackendId::from(
+                "docs/stash/notes/3f9c0d/sess-1/build-steps.md",
+            ))
+            .await
+            .unwrap();
+        let other = source
+            .get(&BackendId::from("docs/Deploy.md"))
+            .await
+            .unwrap();
+
+        assert_eq!(copy.note_key(), Some("3f9c0d:sess-1/build-steps"));
+        let entry = testing::render(copy.as_ref()).unwrap();
+        assert_eq!(entry.key.as_deref(), Some("3f9c0d:sess-1/build-steps"));
+        assert_eq!(
+            other.note_key(),
+            None,
+            "an object with no note metadata is no note"
+        );
     }
 
     #[test]

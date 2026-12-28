@@ -88,6 +88,8 @@ auth = { sigv4 = { profile = "my-profile" } }
 endpoint = "https://bucket.vpce-REPLACE-ME.s3.us-east-1.vpce.amazonaws.com"
 max_object_bytes = 10485760
 prefetch = [{ from = "runbooks/", limit = 20 }]
+write.trajectory = { prefix = "stash/turns/" }
+write.notes = { prefix = "stash/notes/" }
 
 [sources.web-search]
 kind = "gateway.web-search"
