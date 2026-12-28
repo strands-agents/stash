@@ -1,0 +1,4 @@
+{#- The line of a page of a listing in the output of a call: its folder, and
+    how many objects and folders it holds. The last tag trims the newline at
+    the end of the file. -#}
+{% if folder %}{{ folder }}{% else %}The top of the source{% endif %}: {{ objects | length }} objects, {{ folders | length }} folders{{ "" -}}

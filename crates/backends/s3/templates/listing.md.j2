@@ -1,0 +1,28 @@
+{#- One page of a listing of a folder of the bucket: the cursor of the next
+    page, its folders, and each object with its size and date, for
+    `get_object`. The cursor comes first, so that an answer cut to its head
+    keeps it. Each line ends with a value, not a block tag, because a block
+    tag takes the newline after it. -#}
+# {{ folder or "The top of the source" }}{{ (" (page " ~ page ~ ")") if page > 1 else "" }}
+{{ "" }}
+Listed at {{ fetched_at }}. A later change to the folder does not show here; call list_objects again for it.
+{{ "" }}
+{% if next -%}
+More: call list_objects again with "cursor": "{{ next }}".
+{{ "" }}
+{% endif -%}
+{% if folders -%}
+Folders, for list_objects:
+{% for name in folders -%}
+- `{{ name }}`
+{% endfor -%}
+{{ "" }}
+{% endif -%}
+{% if objects -%}
+Objects, for get_object:
+{% for object in objects -%}
+- `{{ object.path }}` · {{ object.size }} bytes{{ (" · " ~ (object.modified | date)) if object.modified else "" }}{{ " · over max_object_bytes, not downloaded" if object.over_limit else "" }}
+{% endfor -%}
+{% else -%}
+No objects.
+{% endif -%}

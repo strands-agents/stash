@@ -111,7 +111,7 @@ impl S3Config {
 
 /// `value` names a folder: it ends with `/`, does not start with one, and
 /// has no empty, `.`, or `..` part.
-fn folder(key: &str, value: &str) -> Result<(), String> {
+pub(crate) fn folder(key: &str, value: &str) -> Result<(), String> {
     let Some(inner) = value.strip_suffix('/') else {
         return Err(format!(
             "{key} {value:?} must end with `/`, as a folder does"

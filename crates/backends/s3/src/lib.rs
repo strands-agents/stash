@@ -6,6 +6,7 @@
 //! An object over `max_object_bytes` is not downloaded.
 
 mod config;
+mod listing;
 mod object;
 mod ops;
 mod source;

@@ -44,7 +44,7 @@ impl Source for S3 {
     fn source_description(&self) -> Option<String> {
         let prefix = self.config.read_prefix();
         Some(format!(
-            "Bucket: {} ({})\nPrefix: {}\nEach file is the object whose key is the prefix and then the file's path below this folder, with the bytes that the bucket keeps. An object over {} bytes is not downloaded.\nThis folder holds only the objects that `prefetch` loaded or `get_object` fetched, not the whole bucket: an object that is not here can still be in the bucket, and `get_object` fetches it by its path.\n",
+            "Bucket: {} ({})\nPrefix: {}\nEach file is the object whose key is the prefix and then the file's path below this folder, with the bytes that the bucket keeps. An object over {} bytes is not downloaded.\nThis folder holds only the objects that `prefetch` loaded or `get_object` fetched, not the whole bucket: `list_objects` lists a folder as the bucket has it, and `get_object` fetches an object that is not here by its path.\n",
             self.config.bucket,
             self.config.region.as_str(),
             if prefix.is_empty() {
@@ -139,13 +139,24 @@ impl Gets for S3 {
 
 impl Invokes for S3 {
     fn tools(&self) -> Vec<ToolDescriptor> {
-        vec![tool::get_object()]
+        vec![tool::list_objects(), tool::get_object()]
     }
 
     async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult> {
-        let key = self.config.key_of(tool::path_of(call.input)?);
-        let object = Box::pin(self.ops.get(&key)).await?;
-        Ok(tool::result(object))
+        match call.tool {
+            tool::GET_OBJECT => {
+                let key = self.config.key_of(tool::path_of(call.input)?);
+                let object = Box::pin(self.ops.get(&key)).await?;
+                Ok(tool::result(object))
+            }
+            tool::LIST_OBJECTS => {
+                let (folder, cursor) = tool::folder_of(call.input)?;
+                let folder = self.config.key_of(folder);
+                let listing = Box::pin(self.ops.list_page(&folder, cursor)).await?;
+                Ok(tool::listed(listing))
+            }
+            name => Err(BackendError::unsupported().with_code(format!("no tool is named {name}"))),
+        }
     }
 }
 
@@ -493,7 +504,7 @@ mod tests {
         let stub = StubEndpoint::serving(Vec::new()).await;
         let source = source(&stub, 100);
 
-        for key in ["other/x.md", "docs/../x.md", "docs/runbooks/"] {
+        for key in ["other/x.md", "docs/../x.md", "docs/runbooks/", "docs/../"] {
             let error = source.get(&BackendId::from(key)).await.err().unwrap();
             assert_eq!(error.kind, BackendErrorKind::NotFound, "{key}");
         }
@@ -612,6 +623,10 @@ mod tests {
             ),
             "{page}"
         );
+        assert!(
+            page.contains("`list_objects` lists a folder as the bucket has it"),
+            "{page}"
+        );
     }
 
     #[tokio::test]
@@ -633,6 +648,190 @@ mod tests {
 
         assert!(folder.is_error());
         assert!(folder.is_generic(), "the folder of the error");
+        assert!(stub.requests().is_empty());
+    }
+
+    fn listing_with_folders(keys: &[(&str, u64)], folders: &[&str]) -> StubResponse {
+        let mut response = listing(keys, Some("page-2"));
+        let common: String = (folders.iter())
+            .map(|folder| format!("<CommonPrefixes><Prefix>{folder}</Prefix></CommonPrefixes>"))
+            .collect();
+        response.body = response.body.replace(
+            "</ListBucketResult>",
+            &format!("{common}</ListBucketResult>"),
+        );
+        response
+    }
+
+    #[tokio::test]
+    async fn list_objects_writes_one_page_of_the_folder_and_downloads_no_object() {
+        use stash_backend::{AnySource, Intervals, Mounted};
+        let stub = StubEndpoint::serving(vec![listing_with_folders(
+            &[
+                ("docs/runbooks/Deploy.md", 8),
+                ("docs/runbooks/dump.tar", 999),
+            ],
+            &[
+                "docs/runbooks/legacy/",
+                "docs/runbooks/a//",
+                &format!("docs/runbooks/{}/", "a".repeat(300)),
+            ],
+        )])
+        .await;
+        let s3 = source(&stub, 100);
+        let writes = S3::CAPABILITIES.write_backs(&s3.config);
+        let mounted = Mounted::new(s3, Intervals::default(), &writes);
+
+        let folder = mounted
+            .invoke(
+                "list_objects",
+                &serde_json::json!({ "folder": "runbooks/" }),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .await
+            .unwrap();
+
+        let [record] = folder.records.as_slice() else {
+            panic!("one page: {:?}", folder.records);
+        };
+        assert_eq!(
+            record.presentation,
+            stash_backend::Presentation::Inline,
+            "the page prints whole"
+        );
+        assert_eq!(
+            record.lifecycle,
+            stash_backend::RecordLifecycle::Snapshot,
+            "no refresh fetches a page again"
+        );
+        assert_eq!(
+            record.entry.path.to_string(),
+            "_listings/runbooks/_folder.md"
+        );
+        let page =
+            String::from_utf8(record.entry.content.as_ref().unwrap().bytes.to_vec()).unwrap();
+        assert!(page.contains("- `runbooks/legacy/`"), "{page}");
+        assert!(!page.contains("a//"), "a folder that is not one: {page}");
+        assert!(
+            !page.contains(&"a".repeat(300)),
+            "a folder whose name is too long for a local path: {page}"
+        );
+        assert!(
+            page.contains("\"cursor\": \"2:page-2\""),
+            "the cursor of the next page: {page}"
+        );
+        assert!(page.contains("- `runbooks/Deploy.md` · 8 bytes"), "{page}");
+        assert!(
+            page.contains("`runbooks/dump.tar` · 999 bytes · 2026-12-01 · over max_object_bytes"),
+            "{page}"
+        );
+        let calls = stub.requests();
+        assert_eq!(calls.len(), 1, "one listing, and no download");
+        assert!(
+            calls[0].path.contains("prefix=docs%2Frunbooks%2F"),
+            "{}",
+            calls[0].path
+        );
+        assert!(calls[0].path.contains("delimiter=%2F"), "{}", calls[0].path);
+    }
+
+    #[tokio::test]
+    async fn the_next_page_of_a_listing_has_its_own_file_and_resumes_at_the_token_of_s3() {
+        use stash_backend::{AnySource, Intervals, Mounted};
+        let stub =
+            StubEndpoint::serving(vec![listing(&[("docs/many/file-101.md", 11)], None)]).await;
+        let s3 = source(&stub, 100);
+        let writes = S3::CAPABILITIES.write_backs(&s3.config);
+        let mounted = Mounted::new(s3, Intervals::default(), &writes);
+
+        let folder = mounted
+            .invoke(
+                "list_objects",
+                &serde_json::json!({ "folder": "many/", "cursor": "2:page-2" }),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .await
+            .unwrap();
+
+        let [record] = folder.records.as_slice() else {
+            panic!("one page: {:?}", folder.records);
+        };
+        assert_eq!(record.entry.path.to_string(), "_listings/many/_folder-2.md");
+        let page =
+            String::from_utf8(record.entry.content.as_ref().unwrap().bytes.to_vec()).unwrap();
+        assert!(page.starts_with("# many/ (page 2)\n"), "{page}");
+        assert!(
+            !page.contains("More:"),
+            "the last page names no next one: {page}"
+        );
+        let path = &stub.requests()[0].path;
+        assert!(path.contains("continuation-token=page-2"), "{path}");
+    }
+
+    #[tokio::test]
+    async fn list_objects_of_a_slash_lists_the_top_of_the_source() {
+        let stub = StubEndpoint::serving(vec![listing(&[], None)]).await;
+        let source = source(&stub, 100);
+
+        let folder = source
+            .invoke(&Invocation {
+                tool: "list_objects",
+                stem: "list_objects",
+                input: &serde_json::json!({ "folder": "/" }),
+                at: std::time::SystemTime::UNIX_EPOCH,
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(folder.records.len(), 1, "one page");
+        let path = &stub.requests()[0].path;
+        assert!(
+            path.contains("prefix=docs%2F&") || path.ends_with("prefix=docs%2F"),
+            "{path}"
+        );
+    }
+
+    #[tokio::test]
+    async fn list_objects_refuses_a_folder_that_is_not_one_and_calls_nothing() {
+        let stub = StubEndpoint::serving(Vec::new()).await;
+        let source = source(&stub, 100);
+
+        let call = |input: &serde_json::Value| {
+            let input = input.clone();
+            let source = &source;
+            async move {
+                source
+                    .invoke(&Invocation {
+                        tool: "list_objects",
+                        stem: "list_objects",
+                        input: &input,
+                        at: std::time::SystemTime::UNIX_EPOCH,
+                    })
+                    .await
+            }
+        };
+        for input in [
+            serde_json::json!({ "folder": "../" }),
+            serde_json::json!({ "folder": "docs/runbooks" }),
+            serde_json::json!({ "folder": "docs/a//" }),
+            serde_json::json!({ "folder": 5 }),
+            serde_json::json!({ "cursor": 2 }),
+            serde_json::json!({ "path": "runbooks/" }),
+            serde_json::json!("runbooks/"),
+            serde_json::json!({ "folder": format!("{}/", "a".repeat(300)) }),
+        ] {
+            let error = call(&input).await.err().unwrap();
+            assert_eq!(error.kind, BackendErrorKind::Validation, "{input}");
+        }
+        let made_up = call(&serde_json::json!({ "folder": "docs/", "cursor": "abc" }))
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(
+            made_up.kind,
+            BackendErrorKind::Validation,
+            "a cursor names its page"
+        );
         assert!(stub.requests().is_empty());
     }
 
