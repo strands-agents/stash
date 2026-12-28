@@ -10,6 +10,7 @@ license.workspace = true
 stash-backend = { workspace = true }
 serde = { workspace = true }
 schemars = { workspace = true }
+serde_json = "1"
 tracing = { workspace = true }
 tokio = { workspace = true, features = ["time"] }
 

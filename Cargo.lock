@@ -3177,6 +3177,7 @@ dependencies = [
  "aws-smithy-types",
  "schemars",
  "serde",
+ "serde_json",
  "stash-backend",
  "tokio",
  "toml",

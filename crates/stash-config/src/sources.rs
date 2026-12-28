@@ -611,9 +611,9 @@ mod tests {
     }
 
     #[test]
-    fn only_an_mcp_or_a_gateway_kind_has_tools() {
+    fn only_an_mcp_a_gateway_or_an_s3_kind_has_tools() {
         for kind in AnySourceConfig::KINDS {
-            let tools = *kind == "mcp" || kind.starts_with("gateway.");
+            let tools = *kind == "mcp" || *kind == "s3" || kind.starts_with("gateway.");
             assert_eq!(AnySourceConfig::has_tools(kind), tools, "{kind}");
         }
         assert!(!AnySourceConfig::has_tools("no-such-kind"));

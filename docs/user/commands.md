@@ -682,10 +682,11 @@ issues/get_issue      (none)                /tmp/stash/mcp/issues/_tools/get_iss
 
 Each row is the address `SOURCE/TOOL`, the first sentence of the description
 (cut at 60 characters), and the schema file. The list is the one that each
-source got when the mount started, so the command calls no server. Only `mcp`
-and Gateway sources have tools. A Gateway tool shows without its `<target>___`
-prefix. The search tool of a Gateway source, such as `WebSearch`, does not
-show: use `stash search`. Rows sort by source, then by tool, with no case.
+source got when the mount started, so the command calls no server. Only `mcp`,
+`s3`, and Gateway sources have tools. A Gateway tool shows without its
+`<target>___` prefix. The search tool of a Gateway source, such as
+`WebSearch`, does not show: use `stash search`. Rows sort by source, then by
+tool, with no case.
 
 A source that the mount does not serve exits `1`. Its `_sources/SOURCE.md` page
 gives the reason.

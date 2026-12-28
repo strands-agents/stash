@@ -75,6 +75,12 @@ impl S3Config {
         self.prefix.as_deref().unwrap_or_default()
     }
 
+    /// The key of `path`, a path below the prefix: with the prefix `docs/`,
+    /// `runbooks/deploy.md` is `docs/runbooks/deploy.md`, and `/` is `docs/`.
+    pub(crate) fn key_of(&self, path: &str) -> String {
+        format!("{}{}", self.read_prefix(), path.trim_start_matches('/'))
+    }
+
     pub(crate) fn max_object_bytes(&self) -> u64 {
         self.max_object_bytes
             .map_or(DEFAULT_MAX_OBJECT_BYTES, NonZeroU64::get)
@@ -159,5 +165,22 @@ mod tests {
             "{signed}prefetch = [{{ from = \"/\", limit = 1 }}]\n"
         ));
         assert_eq!(top.check(), Ok(()), "`/` is the top of the source");
+    }
+
+    #[test]
+    fn a_path_is_its_key_below_the_prefix() {
+        let docs = parse(
+            "bucket = \"b\"\nregion = \"us-east-1\"\nprefix = \"docs/\"\nauth = { sigv4 = {} }\n",
+        );
+        assert_eq!(docs.key_of("runbooks/deploy.md"), "docs/runbooks/deploy.md");
+        assert_eq!(
+            docs.key_of("docs/x.md"),
+            "docs/docs/x.md",
+            "a path that starts with the prefix is still a path"
+        );
+        assert_eq!(docs.key_of("runbooks/"), "docs/runbooks/");
+        assert_eq!(docs.key_of("/"), "docs/", "the top of the source");
+        let bucket = parse("bucket = \"b\"\nregion = \"us-east-1\"\nauth = { sigv4 = {} }\n");
+        assert_eq!(bucket.key_of("runbooks/deploy.md"), "runbooks/deploy.md");
     }
 }
