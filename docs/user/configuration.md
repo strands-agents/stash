@@ -609,6 +609,10 @@ prefetch = [{ from = "runbooks/", limit = 20 }]
 - Two keys that differ only in case, such as `Deploy.md` and `deploy.md`, are
   one name on a disk that ignores case. The second one gets `__` and a hash of
   its key before its extension.
+- The source has one tool, `get_object`, which takes the `path` of an
+  object's file below the source's folder, such as `runbooks/deploy.md`. It
+  writes the object to that file, as a listing does, and prints its path and
+  its preview: its type, size, and date, and the start of a text object.
 
 The credentials need `s3:ListBucket` on the bucket, with a condition on the
 prefix, and `s3:GetObject` on the keys below the prefix:

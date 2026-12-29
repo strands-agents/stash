@@ -2,11 +2,13 @@
 
 use stash_backend::{
     BackendDirPath, BackendError, BackendId, CapabilitySet, EndpointAuth, FileProjection, Gets,
-    HydrationPlan, ListRequest, Lists, NamespaceScope, Page, Result, SharedClients, Source,
+    HydrationPlan, Invocation, InvokeResult, Invokes, ListRequest, Lists, NamespaceScope, Page,
+    Result, SharedClients, Source, ToolDescriptor,
 };
 
 use crate::config::S3Config;
 use crate::ops::{S3Ops, Skip, Skipped};
+use crate::tool;
 
 pub struct S3 {
     config: S3Config,
@@ -15,7 +17,7 @@ pub struct S3 {
 
 impl Source for S3 {
     type Config = S3Config;
-    const CAPABILITIES: CapabilitySet<Self> = CapabilitySet::new().list().get();
+    const CAPABILITIES: CapabilitySet<Self> = CapabilitySet::new().list().get().invoke();
 
     fn validate_config(config: &S3Config) -> std::result::Result<(), String> {
         config.check()
@@ -42,7 +44,7 @@ impl Source for S3 {
     fn source_description(&self) -> Option<String> {
         let prefix = self.config.read_prefix();
         Some(format!(
-            "Bucket: {} ({})\nPrefix: {}\nEach file is the object whose key is the prefix and then the file's path below this folder, with the bytes that the bucket keeps. An object over {} bytes is not downloaded.\nThis folder holds only the objects that `prefetch` loaded, not the whole bucket: an object that is not here can still be in the bucket.\n",
+            "Bucket: {} ({})\nPrefix: {}\nEach file is the object whose key is the prefix and then the file's path below this folder, with the bytes that the bucket keeps. An object over {} bytes is not downloaded.\nThis folder holds only the objects that `prefetch` loaded or `get_object` fetched, not the whole bucket: an object that is not here can still be in the bucket, and `get_object` fetches it by its path.\n",
             self.config.bucket,
             self.config.region.as_str(),
             if prefix.is_empty() {
@@ -132,6 +134,18 @@ fn skip_lines(config: &S3Config, folder: &str, skipped: &[Skipped]) -> Vec<Strin
 impl Gets for S3 {
     async fn get(&self, id: &BackendId) -> Result<Box<dyn FileProjection>> {
         Ok(Box::new(Box::pin(self.ops.get(id)).await?))
+    }
+}
+
+impl Invokes for S3 {
+    fn tools(&self) -> Vec<ToolDescriptor> {
+        vec![tool::get_object()]
+    }
+
+    async fn invoke(&self, call: &Invocation<'_>) -> Result<InvokeResult> {
+        let key = self.config.key_of(tool::path_of(call.input)?);
+        let object = Box::pin(self.ops.get(&key)).await?;
+        Ok(tool::result(object))
     }
 }
 
@@ -513,6 +527,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn get_object_makes_the_file_and_the_record_of_its_key_as_a_listing_does() {
+        use stash_backend::{AnySource, Intervals, Mounted};
+        let stub = StubEndpoint::serving(vec![object("# Deploy", "text/markdown")]).await;
+        let s3 = source(&stub, 100);
+        let writes = S3::CAPABILITIES.write_backs(&s3.config);
+        let mounted = Mounted::new(s3, Intervals::default(), &writes);
+        let input = serde_json::json!({ "path": "runbooks/Deploy.md" });
+
+        let tools = mounted.tools();
+        let folder = mounted
+            .invoke("get_object", &input, std::time::SystemTime::UNIX_EPOCH)
+            .await
+            .unwrap();
+
+        assert!(tools[0].read_only, "a hydration plan may call it");
+        assert!(!folder.is_generic(), "no `_tools_results/` folder");
+        let [record] = folder.records.as_slice() else {
+            panic!("one record: {:?}", folder.records);
+        };
+        assert_eq!(
+            record.presentation,
+            stash_backend::Presentation::Preview,
+            "the object prints as its path and its preview"
+        );
+        assert_eq!(&*record.entry.id, "docs/runbooks/Deploy.md");
+        assert_eq!(
+            record.entry.path.to_string(),
+            "runbooks/Deploy.md",
+            "the path is the key below the prefix"
+        );
+        assert_eq!(
+            &record.entry.content.as_ref().unwrap().bytes[..],
+            b"# Deploy"
+        );
+        assert_eq!(
+            record.lifecycle,
+            stash_backend::RecordLifecycle::Refreshed,
+            "a refresh fetches the object again"
+        );
+        assert_eq!(folder.summary, "fetched docs/runbooks/Deploy.md");
+    }
+
+    #[tokio::test]
     async fn a_get_of_an_object_over_the_limit_fails_with_why_and_keeps_no_file() {
         let stub = StubEndpoint::serving(vec![object(&"x".repeat(200), "text/plain")]).await;
         let source = source(&stub, 100);
@@ -550,9 +607,33 @@ mod tests {
 
         assert!(page.contains("Prefix: docs/"), "{page}");
         assert!(
-            page.contains("holds only the objects that `prefetch` loaded, not the whole bucket"),
+            page.contains(
+                "holds only the objects that `prefetch` loaded or `get_object` fetched, not the whole bucket"
+            ),
             "{page}"
         );
+    }
+
+    #[tokio::test]
+    async fn get_object_of_a_path_out_of_the_prefix_fails_and_calls_nothing() {
+        use stash_backend::{AnySource, Intervals, Mounted};
+        let stub = StubEndpoint::serving(Vec::new()).await;
+        let s3 = source(&stub, 100);
+        let writes = S3::CAPABILITIES.write_backs(&s3.config);
+        let mounted = Mounted::new(s3, Intervals::default(), &writes);
+
+        let folder = mounted
+            .invoke(
+                "get_object",
+                &serde_json::json!({ "path": "../secrets/keys.txt" }),
+                std::time::SystemTime::UNIX_EPOCH,
+            )
+            .await
+            .unwrap();
+
+        assert!(folder.is_error());
+        assert!(folder.is_generic(), "the folder of the error");
+        assert!(stub.requests().is_empty());
     }
 
     #[test]

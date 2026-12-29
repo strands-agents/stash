@@ -9,6 +9,7 @@ mod config;
 mod object;
 mod ops;
 mod source;
+mod tool;
 
 pub use config::{S3Config, S3Prefetch};
 pub use source::S3;
