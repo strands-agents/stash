@@ -13,6 +13,7 @@ use stash_backend_agentcore_memory::AgentCoreMemory;
 use stash_backend_gateway::{AwsContext, KnowledgeBase, WebSearch};
 use stash_backend_mcp::Mcp;
 use stash_backend_plugin::Plugin;
+use stash_backend_s3::S3;
 use toml::Spanned;
 
 use crate::ConfigError;
@@ -204,6 +205,7 @@ sources! {
     memory "agentcore-memory" => AgentCoreMemory,
     "mcp" => Mcp,
     "plugin" => Plugin,
+    "s3" => S3,
     gateway "gateway.web-search" => WebSearch,
     gateway "gateway.bedrock-knowledge-bases" => KnowledgeBase,
     gateway "gateway.aws-context" => AwsContext,

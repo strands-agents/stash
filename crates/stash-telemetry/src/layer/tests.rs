@@ -92,6 +92,7 @@ fn an_outcome_gives_the_class_of_the_table() {
         ("unsupported", "4xx"),
         ("throttled", "4xx"),
         ("rejected", "4xx"),
+        ("resource_too_large", "4xx"),
         ("unavailable", "5xx"),
         ("timeout", "5xx"),
         ("malformed", "5xx"),
@@ -525,6 +526,7 @@ fn contract_class(kind: stash_backend::BackendErrorKind) -> &'static str {
         | Kind::Validation
         | Kind::Unsupported
         | Kind::Rejected
+        | Kind::ResourceTooLarge
         | Kind::Throttled => "4xx",
         Kind::Unavailable | Kind::Timeout | Kind::Malformed | Kind::Other => "5xx",
     }

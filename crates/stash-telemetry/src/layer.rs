@@ -277,9 +277,8 @@ where
 fn class_of(outcome: &str) -> ResponseClass {
     match outcome {
         "ok" => ResponseClass::Success,
-        "not_found" | "access_denied" | "validation" | "unsupported" | "throttled" | "rejected" => {
-            ResponseClass::ClientError
-        }
+        "not_found" | "access_denied" | "validation" | "unsupported" | "throttled" | "rejected"
+        | "resource_too_large" => ResponseClass::ClientError,
         _ => ResponseClass::ServerError,
     }
 }

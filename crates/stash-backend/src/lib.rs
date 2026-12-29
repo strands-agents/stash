@@ -82,7 +82,7 @@ pub use observe::{
 };
 pub use render::{chosen_path, content_id, dated_name, day_folder_name, preview, url_folder_name};
 pub use rest::{RestClient, endpoint_url, may_carry_credential};
-pub use retry::ATTEMPT_TIMEOUT;
+pub use retry::{ATTEMPT_TIMEOUT, RetryPolicy};
 pub use source::{SharedClients, Source};
 pub use tier::{Tier, tier_of};
 pub use tool_call::{ToolCall, ToolUse, tool_uses};

@@ -36,6 +36,7 @@ impl BackendErrorKind {
             BackendErrorKind::Malformed => "malformed",
             BackendErrorKind::Unsupported => "unsupported",
             BackendErrorKind::Rejected => "rejected",
+            BackendErrorKind::ResourceTooLarge => "resource_too_large",
             BackendErrorKind::Other => "other",
         }
     }

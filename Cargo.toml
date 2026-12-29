@@ -14,6 +14,7 @@ members = [
     "crates/backends/gateway",
     "crates/backends/mcp",
     "crates/backends/plugin",
+    "crates/backends/s3",
     "crates/backends/local",
     "crates/stash-sync",
     "crates/stash-telemetry",
@@ -54,6 +55,7 @@ stash-backend = { path = "crates/stash-backend" }
 stash-backend-gateway = { path = "crates/backends/gateway" }
 stash-backend-mcp = { path = "crates/backends/mcp" }
 stash-backend-plugin = { path = "crates/backends/plugin" }
+stash-backend-s3 = { path = "crates/backends/s3" }
 stash-backend-local = { path = "crates/backends/local" }
 stash-config = { path = "crates/stash-config" }
 stash-persistence = { path = "crates/stash-persistence" }

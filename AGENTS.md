@@ -94,10 +94,11 @@ Update:
 
 - `docs/user/commands.md`: when `Command`, `DaemonCommand`, their arguments, or
   user-visible command behavior changes.
-- `docs/user/configuration.md`: when the tables that serde reads (`Document`,
+- `docs/user/configuration.md`: when the tables serde reads (`Document`,
   `TelemetryBlock`), `COMMON_KEYS`, `defaults`, `source_config!`, the config
   type of a kind (`MemoryConfig`, `McpConfig`, `PluginConfig`,
-  `WebSearchConfig`, `KnowledgeBaseConfig`, `AwsContextConfig`, `LocalConfig`),
+  `WebSearchConfig`, `KnowledgeBaseConfig`, `AwsContextConfig`, `S3Config`,
+  `LocalConfig`),
   or their validation rules change. Then
   `the_published_schema_matches_the_config_types` rewrites
   `schema/stash.schema.json` and fails once; commit the rewritten file.
@@ -232,7 +233,7 @@ Each owner below is the one place for its concern. Do not add a second one.
 - **stash-core** (file): the files of one mount, as functions that keep no state.
 - **stash-backend** (file): `Source`, its capability traits, and each rule that
   all kinds share.
-- **backends/{agentcore-memory,gateway,mcp,plugin}**: the kinds (`plugin` has a
+- **backends/{agentcore-memory,gateway,mcp,plugin,s3}**: the kinds (`plugin` has a
   file). Each Gateway connector is a module of `backends/gateway`. Use
   `add-kind` to add one. **backends/local**: the local store.
 - **stash-telemetry**: `Recorder` counts for one mount, sent to each

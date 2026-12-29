@@ -1,9 +1,13 @@
 //! In-process retry for one backend call.
 //!
 //! `Mounted` applies the default [`RetryPolicy`] around each call to a kind, so
-//! every operation — reads and the write path alike — is retried in one place.
-//! Whether a failure is worth retrying is [`BackendError::is_transient`]'s call,
-//! never the caller's.
+//! every operation — reads and the write path alike — is retried there.
+//! A kind whose one call reads many items, such as a listing that downloads
+//! each object, may also retry one item with the same policy, so that a
+//! failure that one retry fixes reads no other item again. When the item still
+//! fails, its call fails, and `Mounted` retries the whole call: up to the
+//! square of the attempts for that item. Whether a failure is worth retrying is
+//! [`BackendError::is_transient`]'s call, never the caller's.
 //!
 //! [`BackendError::is_transient`]: crate::BackendError::is_transient
 

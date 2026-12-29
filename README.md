@@ -37,8 +37,8 @@ it has seen sits there, you pay for it on each model call, and it is gone when
 the session ends.
 
 Stash mounts your context sources as one directory of files: AgentCore Memory,
-Bedrock knowledge bases, web search, AWS Context, any MCP server, and any store
-that a plugin serves. Your agent reads that directory with the tools it already
+Bedrock knowledge bases, web search, AWS Context, S3, any MCP server, and any
+store a plugin serves. Your agent reads that directory with the tools it already
 knows (`ls`, `cat`, `grep`, `jq`), so only what it reads enters the window. Stash
 can also write each session back to memory, so the next session starts with what
 the last one learned.

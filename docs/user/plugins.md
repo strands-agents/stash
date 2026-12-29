@@ -387,7 +387,7 @@ Error response:
 |---|---|
 | `throttled`, `unavailable`, `timeout` | sends the request again, after a wait |
 | `not_found` | shows that the record does not exist |
-| `access_denied`, `validation`, `malformed`, `unsupported`, `rejected`, `other` | does not send the request again |
+| `access_denied`, `validation`, `malformed`, `unsupported`, `rejected`, `resource_too_large`, `other` | does not send the request again |
 
 To get your secrets again, for example after the store refuses a token, exit.
 Stash starts a new plugin for the next request, and reads its `env` again.

@@ -13,6 +13,7 @@ stash-backend-local = { workspace = true }
 stash-backend-gateway = { workspace = true }
 stash-backend-mcp = { workspace = true }
 stash-backend-plugin = { workspace = true }
+stash-backend-s3 = { workspace = true }
 stash-path = { workspace = true }
 # For `Harness`, the one list of harnesses.
 stash-sync = { workspace = true }

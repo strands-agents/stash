@@ -1,0 +1,5 @@
+{#- One line of facts, then the start of the text of a text object. The line
+    of facts ends with a value, not a block tag, because a block tag takes the
+    newline after it. -#}
+{{ key }} · {% if content_type %}{{ content_type }} · {% endif %}{{ size }} bytes{{ (" · " ~ (updated_at | date)) if updated_at else "" }}
+{% if head %}{{ head }}{% endif %}
