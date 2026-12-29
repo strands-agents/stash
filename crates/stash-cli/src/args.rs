@@ -19,26 +19,27 @@ const HELP_STYLES: Styles = Styles::styled()
 
 /// Who or what is invoking the hook — the origin of the call. For a harness
 /// event (`turn-end`/`tool-end`/`session-start`) this selects the transcript parser; for
-/// `ingest` it selects how the batch on stdin is translated. Extensible: new
+/// `ingest` it identifies the framework that submitted the batch. Extensible: new
 /// integrations add a variant here and the matching translator downstream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Source {
     Claude,
     Kiro,
     Codex,
+    Langgraph,
     Strands,
 }
 
 impl Source {
     /// The transcript harness this source is, if it is one. `None` for
-    /// integrations (e.g. Strands) that submit already-structured input rather
+    /// integrations that submit already-structured input rather
     /// than a harness transcript — those are not valid for harness events.
     pub fn harness(self) -> Option<stash_sync::Harness> {
         match self {
             Source::Claude => Some(stash_sync::Harness::Claude),
             Source::Kiro => Some(stash_sync::Harness::Kiro),
             Source::Codex => Some(stash_sync::Harness::Codex),
-            Source::Strands => None,
+            Source::Langgraph | Source::Strands => None,
         }
     }
 
@@ -46,6 +47,7 @@ impl Source {
     pub fn integration(self) -> Option<stash_daemon::control::Integration> {
         match self {
             Source::Claude | Source::Kiro | Source::Codex => None,
+            Source::Langgraph => Some(stash_daemon::control::Integration::Langgraph),
             Source::Strands => Some(stash_daemon::control::Integration::Strands),
         }
     }
@@ -53,8 +55,13 @@ impl Source {
     /// The stable token used on the command line and in an installed hook's
     /// argument tail.
     pub fn as_str(self) -> &'static str {
-        self.harness()
-            .map_or("strands", stash_sync::Harness::as_str)
+        match self {
+            Source::Langgraph => "langgraph",
+            Source::Strands => "strands",
+            Source::Claude => "claude",
+            Source::Kiro => "kiro",
+            Source::Codex => "codex",
+        }
     }
 }
 
@@ -455,9 +462,9 @@ pub struct HookArgs {
     #[arg(long, value_enum)]
     pub event: HookEvent,
     /// Who or what is invoking it. For `turn-end` and `tool-end` this must be
-    /// a harness (claude/kiro/codex); for `ingest` it is the integration. `session-start`
-    /// takes a harness, or `strands`, which gets the steering and the digest as
-    /// plain text and warms nothing.
+    /// a harness (claude/kiro/codex); for `ingest` it is the integration.
+    /// `session-start` takes a harness or integration. An integration gets the
+    /// steering and digest as plain text and warms nothing.
     #[arg(long, value_enum)]
     pub source: Source,
     /// The mount this hook acts on. Required for every event: `ingest` and
@@ -466,11 +473,16 @@ pub struct HookArgs {
     /// command.
     #[arg(long)]
     pub name: Option<String>,
-    /// Only for `--event session-start --source strands`: the steering names
+    /// Only for `--event session-start` with an integration source: the steering names
     /// `stash search` and `stash tool call`, not the tools of `stash mcp`, for
     /// an app that does not give those tools to its agent.
     #[arg(long)]
     pub no_mcp: bool,
+    /// Only for `--event session-start --source langgraph`: expose the Stash
+    /// workspace under this absolute path in the agent filesystem namespace.
+    /// The hook returns versioned JSON instead of plain text.
+    #[arg(long, value_name = "PATH")]
+    pub virtual_workspace_root: Option<PathBuf>,
 }
 
 /// The events the hook client knows how to answer.
@@ -902,15 +914,20 @@ mod hook_args_tests {
         }
 
         // ingest carries a mount name and an integration source.
-        let parsed = hook(&["--event", "ingest", "--source", "strands", "--name", "team"])
-            .expect("ingest parses");
-        match parsed.command {
-            Command::Hook(a) => {
-                assert_eq!(a.event, HookEvent::Ingest);
-                assert_eq!(a.source, Source::Strands);
-                assert_eq!(a.name.as_deref(), Some("team"));
+        for (name, source) in [
+            ("langgraph", Source::Langgraph),
+            ("strands", Source::Strands),
+        ] {
+            let parsed = hook(&["--event", "ingest", "--source", name, "--name", "team"])
+                .expect("ingest parses");
+            match parsed.command {
+                Command::Hook(a) => {
+                    assert_eq!(a.event, HookEvent::Ingest);
+                    assert_eq!(a.source, source);
+                    assert_eq!(a.name.as_deref(), Some("team"));
+                }
+                _ => panic!("expected hook"),
             }
-            _ => panic!("expected hook"),
         }
 
         // `--source` is required, and an unknown source is rejected by clap.
@@ -919,6 +936,27 @@ mod hook_args_tests {
             "--source is required"
         );
         assert!(hook(&["--event", "turn-end", "--source", "emacs"]).is_err());
+
+        let parsed = hook(&[
+            "--event",
+            "session-start",
+            "--source",
+            "langgraph",
+            "--name",
+            "team",
+            "--virtual-workspace-root",
+            "/workspace",
+        ])
+        .expect("a LangGraph virtual workspace parses");
+        match parsed.command {
+            Command::Hook(args) => {
+                assert_eq!(
+                    args.virtual_workspace_root.as_deref(),
+                    Some(std::path::Path::new("/workspace"))
+                );
+            }
+            _ => panic!("expected hook"),
+        }
     }
 
     #[test]
@@ -935,7 +973,10 @@ mod hook_args_tests {
             assert_eq!(source.as_str(), harness.as_str());
         }
         // An integration source has no transcript harness.
-        assert!(Source::Strands.harness().is_none());
+        for source in [Source::Langgraph, Source::Strands] {
+            assert!(source.harness().is_none());
+            assert!(source.integration().is_some());
+        }
     }
 }
 

@@ -8,6 +8,9 @@ RUN pip install --no-cache-dir \
     --abi cp312 \
     --only-binary=:all: \
     bedrock-agentcore==1.9.1 \
+    deepagents==0.7.53 \
+    langchain==1.6.0 \
+    langgraph==1.3.3 \
     mcp==2.3.0 \
     strands-agents==1.66.0 \
     typing-extensions==4.16.0
@@ -42,6 +45,7 @@ ENV PYTHONUNBUFFERED=1 \
 COPY --from=dependencies /opt/python /opt/python
 COPY --from=s3fs /arm64-root /
 COPY stash_strands /opt/python/stash_strands
+COPY stash_langgraph /opt/python/stash_langgraph
 COPY stash /opt/stash/bin/stash
 COPY agent.py stash.toml ./
 

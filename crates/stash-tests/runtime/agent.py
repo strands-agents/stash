@@ -17,6 +17,21 @@ from typing import Any
 
 import boto3
 from bedrock_agentcore.runtime import BedrockAgentCoreApp, RequestContext
+from deepagents.backends import CompositeBackend, StateBackend
+from deepagents.middleware.filesystem import FilesystemMiddleware
+from langchain.agents import create_agent
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import (
+    AIMessage,
+    BaseMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import PrivateAttr
+from stash_langgraph import LangGraphStash
 from stash_strands import StrandsStash
 from strands import Agent
 from strands.models.model import Model
@@ -33,6 +48,7 @@ STORAGE_PREFIX = Path(os.environ.get("STASH_STORAGE_PREFIX", "/tmp/stash-no-stor
 MOUNT_NAME = "runtime"
 ACTOR = "stash-runtime-e2e"
 SEARCH_PATH = "/agentcore-memory/runtime-memory/actor/ci_reader/searchtest/*"
+WEB_SEARCH_PATH = "/gateway/web-search/runtime-jwt-web/*"
 S3FS_BUCKET = os.environ.get("STASH_TEST_S3FS_BUCKET")
 MOUNT_READY_TIMEOUT_SECONDS = 60
 AUTH_PROBES = os.environ.get("STASH_TEST_RUNTIME_AUTH_PROBES") == "1"
@@ -104,6 +120,110 @@ class RuntimeAnswerModel(Model):
             {"messageStop": {"stopReason": "end_turn"}},
         ):
             yield event
+
+
+class RuntimeLangGraphModel(BaseChatModel):
+    """Exercise Stash's LangGraph tools without calling a model provider."""
+
+    _memory_file: str = PrivateAttr()
+    _marker: str = PrivateAttr()
+    _tools: list[str] = PrivateAttr(default_factory=list)
+    _snapshots: list[list[BaseMessage]] = PrivateAttr(default_factory=list)
+
+    def __init__(self, memory_file: str, marker: str) -> None:
+        super().__init__()
+        self._memory_file = memory_file
+        self._marker = marker
+
+    @property
+    def _llm_type(self) -> str:
+        return "stash-runtime-langgraph-test"
+
+    def bind_tools(
+        self,
+        tools: Any,
+        *,
+        tool_choice: Any = None,
+        **kwargs: Any,
+    ) -> "RuntimeLangGraphModel":
+        del tool_choice, kwargs
+        self._tools = [tool.name for tool in tools]
+        return self
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        del stop, run_manager, kwargs
+        self._snapshots.append(list(messages))
+        human_index = next(
+            index
+            for index in range(len(messages) - 1, -1, -1)
+            if isinstance(messages[index], HumanMessage)
+        )
+        results = [
+            message
+            for message in messages[human_index:]
+            if isinstance(message, ToolMessage)
+        ]
+        calls: list[tuple[str, dict[str, Any]]] = [
+            ("stash_status", {}),
+            ("read_file", {"file_path": self._memory_file}),
+            (
+                "stash_search",
+                {
+                    "query": "which locker holds the spare lamp of the north pier lighthouse",
+                    "path": [SEARCH_PATH],
+                    "top_k": 10,
+                },
+            ),
+            ("stash_list_tools", {"source": "runtime-header-probe"}),
+            (
+                "stash_call_tool",
+                {
+                    "address": "runtime-header-probe/echo_runtime_header",
+                    "arguments": {},
+                },
+            ),
+            (
+                "stash_search",
+                {
+                    "query": "Amazon Bedrock AgentCore Runtime",
+                    "path": [WEB_SEARCH_PATH],
+                    "top_k": 3,
+                },
+            ),
+            (
+                "stash_save_note",
+                {
+                    "topic": "Runtime LangGraph checkpoint",
+                    "body": f"## Key facts\n- Runtime LangGraph marker {self._marker}.\n",
+                },
+            ),
+        ]
+        if len(results) < len(calls):
+            name, arguments = calls[len(results)]
+            message = AIMessage(
+                content="",
+                id=f"langgraph-tool-{len(self._snapshots)}-{len(results)}",
+                tool_calls=[
+                    {
+                        "name": name,
+                        "args": arguments,
+                        "id": f"langgraph-call-{len(self._snapshots)}-{len(results)}",
+                        "type": "tool_call",
+                    }
+                ],
+            )
+        else:
+            message = AIMessage(
+                content=f"Recorded Runtime LangGraph marker {self._marker}.",
+                id=f"langgraph-final-{len(self._snapshots)}",
+            )
+        return ChatResult(generations=[ChatGeneration(message=message)])
 
 
 def request_header(context: RequestContext, name: str) -> str | None:
@@ -844,6 +964,139 @@ def probe_strands_manager(
         manager_config.unlink(missing_ok=True)
 
 
+def probe_langgraph_manager(
+    session_id: str,
+    session_root: Path,
+    marker: str,
+    auth_directory: Path,
+) -> tuple[dict[str, Any], dict[str, bool]]:
+    """Exercise LangGraph middleware against the Runtime-served Stash projection."""
+    projection = session_root / "mounts" / MOUNT_NAME
+    facts = {
+        "langgraph_context_loaded": False,
+        "langgraph_context_uses_virtual_mount": False,
+        "langgraph_context_hides_physical_mount": False,
+        "langgraph_filesystem_read": False,
+        "langgraph_search_found_fixture": False,
+        "langgraph_mcp_tools_listed": False,
+        "langgraph_mcp_tool_invoked": False,
+        "langgraph_web_search_completed": False,
+        "langgraph_note_saved": False,
+        "langgraph_turn_completed": False,
+        "langgraph_checkpoint_restored": False,
+    }
+    try:
+        seeded = next(
+            path
+            for path in projection.rglob("*.md")
+            if "tessik" in path.read_text(encoding="utf-8").lower()
+        )
+        virtual_file = "/context/" + seeded.relative_to(projection).as_posix()
+        header = (auth_directory / "request-header").read_text(encoding="utf-8")
+        token = (auth_directory / "gateway-token").read_text(encoding="utf-8")
+        set_probe_expectation("L", header, token)
+
+        integration = LangGraphStash(
+            mount_name=MOUNT_NAME,
+            virtual_workspace_root="/context",
+            command=STASH,
+        )
+        model = RuntimeLangGraphModel(virtual_file, marker)
+        backend = CompositeBackend(
+            default=StateBackend(),
+            routes={"/context/": integration.backend},
+        )
+        agent = create_agent(
+            model,
+            middleware=[FilesystemMiddleware(backend=backend), integration],
+            checkpointer=InMemorySaver(),
+        )
+        config = {"configurable": {"thread_id": session_id}}
+        first = agent.invoke(
+            {
+                "messages": [
+                    HumanMessage(
+                        f"Verify and remember Runtime LangGraph marker {marker}.",
+                        id="runtime-langgraph-first",
+                    )
+                ]
+            },
+            config=config,
+        )
+        second = agent.invoke(
+            {
+                "messages": [
+                    HumanMessage(
+                        f"Confirm Runtime LangGraph marker {marker} again.",
+                        id="runtime-langgraph-second",
+                    )
+                ]
+            },
+            config=config,
+        )
+        results = [
+            str(message.content)
+            for invocation in (first, second)
+            for message in invocation["messages"]
+            if isinstance(message, ToolMessage)
+        ]
+        stash_contexts = [
+            str(message.content)
+            for snapshot in model._snapshots
+            for message in snapshot
+            if isinstance(message, SystemMessage)
+            and "BEGIN strands-stash" in str(message.content)
+        ]
+        facts["langgraph_context_loaded"] = bool(stash_contexts)
+        facts["langgraph_context_uses_virtual_mount"] = any(
+            "/context" in context for context in stash_contexts
+        )
+        facts["langgraph_context_hides_physical_mount"] = bool(
+            stash_contexts
+        ) and all(str(projection) not in context for context in stash_contexts)
+        facts["langgraph_filesystem_read"] = any(
+            "tessik" in result.lower() for result in results
+        )
+        facts["langgraph_search_found_fixture"] = any(
+            '"version":1' in result and "tessik" in result.lower() for result in results
+        )
+        facts["langgraph_mcp_tools_listed"] = any(
+            "runtime-header-probe/echo_runtime_header" in result for result in results
+        )
+        facts["langgraph_mcp_tool_invoked"] = any(
+            "phase=L header=match bearer=match" in result for result in results
+        )
+        facts["langgraph_web_search_completed"] = any(
+            '"version":1' in result
+            and "/context/gateway/web-search/runtime-jwt-web/*" in result
+            and '"hits":[' in result
+            for result in results
+        )
+        note = (
+            projection
+            / "local"
+            / "memories"
+            / session_id
+            / "runtime-langgraph-checkpoint.md"
+        )
+        facts["langgraph_note_saved"] = note.is_file() and marker in note.read_text(
+            encoding="utf-8"
+        )
+        facts["langgraph_turn_completed"] = marker in str(
+            first["messages"][-1].content
+        ) and marker in str(second["messages"][-1].content)
+        facts["langgraph_checkpoint_restored"] = any(
+            message.id == "runtime-langgraph-first" for message in model._snapshots[-1]
+        )
+        failed = [name for name, passed in facts.items() if not passed]
+        return {
+            "code": 1 if failed else 0,
+            "output": f"tools={sorted(model._tools)} failed={failed}",
+        }, facts
+    except Exception:
+        return {"code": 1, "output": traceback.format_exc()}, facts
+
+
 def files(root: Path) -> list[str]:
     if not root.is_dir():
         return []
@@ -966,6 +1219,7 @@ def invoke(payload: dict[str, Any], context: RequestContext) -> dict[str, Any]:
         return {"error": "stash_session_id must be a non-empty string"}
 
     forwarded_header = None
+    auth_directory = AUTH_ROOT / session_id
     if AUTH_PROBES:
         forwarded_header = request_header(context, REQUEST_HEADER_NAME)
         gateway_token = request_header(context, GATEWAY_TOKEN_HEADER_NAME)
@@ -975,7 +1229,6 @@ def invoke(payload: dict[str, Any], context: RequestContext) -> dict[str, Any]:
             raise ValueError(
                 f"Runtime did not forward required header {GATEWAY_TOKEN_HEADER_NAME}"
             )
-        auth_directory = AUTH_ROOT / session_id
         atomic_write_secret(auth_directory / "request-header", forwarded_header)
         atomic_write_secret(auth_directory / "gateway-token", gateway_token)
 
@@ -1108,6 +1361,15 @@ def invoke(payload: dict[str, Any], context: RequestContext) -> dict[str, Any]:
                 strands_marker,
             )
             facts.update(strands_facts)
+        langgraph_marker = payload.get("langgraph_sdk_marker")
+        if isinstance(langgraph_marker, str) and langgraph_marker:
+            commands["langgraph_sdk"], langgraph_facts = probe_langgraph_manager(
+                session_id,
+                session_root,
+                langgraph_marker,
+                auth_directory,
+            )
+            facts.update(langgraph_facts)
         commands["credential_file_rotation"] = probe_forwarded_credentials(
             MOUNT_NAME,
             status,

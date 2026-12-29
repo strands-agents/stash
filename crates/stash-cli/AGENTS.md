@@ -109,12 +109,17 @@ tree from an empty one asks again for what is cached.
   `a_codex_workspace_attach_writes_both_hooks_and_detach_keeps_each_other_entry`).
   Stash owns the whole Kiro hook file, so `add_hooks` writes both hooks in it
   (`a_kiro_workspace_attach_writes_the_hook_file_and_detach_deletes_it`).
-- **Strands.** A Strands app has no stdin, steering file, workspace, or session
-  ID, so `--source strands` does no warm-up and prints no pointer. It prints the
+- **Framework integrations.** A LangGraph or Strands app has no stdin,
+  attached harness workspace, steering file, or harness transcript, so `--source langgraph` and
+  `--source strands` do no warm-up and print no pointer. Each prints the
   steering block (`attach::steering_block`, with the notes folder in the mount
   point) and then `digest_text` and `notes_digest`, as plain text for the system prompt
-  (`strands_session_context`,
+  (`integration_session_context`,
   `a_strands_session_start_prints_the_steering_and_the_digest_as_plain_text`).
+  A LangGraph caller can give `--virtual-workspace-root`; the hook then returns
+  versioned JSON with the physical workspace, physical mount, displayed mount,
+  and steering rendered for that displayed mount
+  (`a_langgraph_virtual_workspace_maps_the_mount_and_context`).
 
 The daemon side of hydration is in `crates/stash-daemon/AGENTS.md`
 ("Hydration").

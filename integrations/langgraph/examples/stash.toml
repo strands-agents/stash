@@ -1,0 +1,5 @@
+version = 1
+mount_point = "/tmp/stash-langgraph-example-mount"
+
+[extraction]
+enabled = true

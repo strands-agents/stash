@@ -227,6 +227,19 @@ fn the_first_strands_activity_after_a_ping_writes_it_and_a_later_one_writes_noth
 }
 
 #[test]
+fn a_langgraph_activity_is_recorded_by_name() {
+    let home = fresh_home();
+    let mut usage = UsageState::load(home.clone(), ON);
+
+    usage.integration_activity(Integration::Langgraph).unwrap();
+
+    assert_eq!(
+        file(&home)["integrations_since_ping"],
+        serde_json::json!(["langgraph"])
+    );
+}
+
+#[test]
 fn a_strands_activity_while_off_writes_nothing() {
     for environment in [DO_NOT_TRACK, CI] {
         let home = fresh_home();

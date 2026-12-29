@@ -10,7 +10,7 @@ pub use stash_core::Compacted;
 pub use stash_sync::{IngestBatch, UnsentWrites};
 
 /// Wire-format version. Bumped on any incompatible change to the types below.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// The error of a mount whose actor no longer exists, as when it panicked or was aborted.
 pub const ACTOR_GONE: &str = "the actor of the mount no longer exists";
@@ -30,6 +30,7 @@ pub struct ControlRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Integration {
+    Langgraph,
     Strands,
     /// A name that a newer CLI sends. Its request is still answered, and counts
     /// nothing.
@@ -609,7 +610,16 @@ mod tests {
             }
         ));
 
-        let newer = r#"{"Status":{"selector":"team","integration":"langgraph"}}"#;
+        let langgraph = r#"{"Status":{"selector":"team","integration":"langgraph"}}"#;
+        assert!(matches!(
+            serde_json::from_str::<Command>(langgraph).unwrap(),
+            Command::Status {
+                integration: Some(Integration::Langgraph),
+                ..
+            }
+        ));
+
+        let newer = r#"{"Status":{"selector":"team","integration":"future"}}"#;
         assert!(matches!(
             serde_json::from_str::<Command>(newer).unwrap(),
             Command::Status {
@@ -633,6 +643,10 @@ mod tests {
         let request = |json: &str| serde_json::from_str::<Command>(json).unwrap();
         let batch = r#"{"version":1,"session_id":"s-1","batch_id":"b-1","messages":[{"id":"m","role":"USER","content":"hi"}]}"#;
 
+        assert_eq!(
+            request(r#"{"Status":{"selector":"team","integration":"langgraph"}}"#).integration(),
+            Some(("team", Integration::Langgraph))
+        );
         assert_eq!(
             request(r#"{"Status":{"selector":"team","integration":"strands"}}"#).integration(),
             Some(("team", Integration::Strands))

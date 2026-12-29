@@ -722,6 +722,24 @@ pub(crate) fn steering_block(
     tools: &[ToolInfo],
     mcp: bool,
 ) -> Result<String, minijinja::Error> {
+    steering_block_via(name, cfg, tools, if mcp { "mcp" } else { "cli" })
+}
+
+pub(crate) fn langgraph_steering_block(
+    name: &str,
+    cfg: &MountConfig,
+    tools: &[ToolInfo],
+) -> Result<String, minijinja::Error> {
+    steering_block_via(name, cfg, tools, "langgraph")
+}
+
+fn steering_block_via(
+    name: &str,
+    cfg: &MountConfig,
+    tools: &[ToolInfo],
+    via: &str,
+) -> Result<String, minijinja::Error> {
+    let mcp = via == "mcp";
     let mount = cfg.mount_point.to_string_lossy();
     let mount = mount.trim_end_matches('/');
     // The block names the mount point once and writes `{{ mount }}` for it after,
@@ -785,7 +803,6 @@ pub(crate) fn steering_block(
             }
         })
         .collect();
-    let via = if mcp { "mcp" } else { "cli" };
     let body = stash_prompts::steering(minijinja::context! {
         mount, name, notes, scratchpad, extraction, writes, sources, via, schema_example,
         notes_remote, notes_source, notes_search_path,

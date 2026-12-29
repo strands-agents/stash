@@ -846,19 +846,19 @@ async fn a_ping_does_not_follow_a_redirect() {
 }
 
 #[test]
-fn strands_shows_once_after_the_attached_harnesses() {
-    let with_strands = |harnesses| Facts {
-        integrations: [Integration::Strands].into(),
+fn integrations_show_once_after_the_attached_harnesses() {
+    let with_integrations = |harnesses| Facts {
+        integrations: [Integration::Langgraph, Integration::Strands].into(),
         ..facts_of(vec![], harnesses)
     };
 
     assert_eq!(
-        context(with_strands(vec![]))["harnesses_attached"],
-        serde_json::json!(["strands"])
+        context(with_integrations(vec![]))["harnesses_attached"],
+        serde_json::json!(["langgraph", "strands"])
     );
     assert_eq!(
-        context(with_strands(vec![Harness::Kiro, Harness::Claude]))["harnesses_attached"],
-        serde_json::json!(["claude", "kiro", "strands"])
+        context(with_integrations(vec![Harness::Kiro, Harness::Claude]))["harnesses_attached"],
+        serde_json::json!(["claude", "kiro", "langgraph", "strands"])
     );
 }
 

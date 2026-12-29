@@ -1007,7 +1007,7 @@ wakes, the daemon sends it within one hour. The daemon log names each ping.
 | `context.version` | The Stash version as `x.y.z`, with no prerelease tag. |
 | `context.os` | `linux`, `macos`, or `other`. |
 | `context.runtime` | `agentcore-runtime` or `other`. |
-| `context.harnesses_attached` | Each of `claude`, `codex`, and `kiro` that `attach` installed, and `strands` when a Strands agent was active on a ready mount since the last ping. |
+| `context.harnesses_attached` | Each of `claude`, `codex`, and `kiro` that `attach` installed, plus `langgraph` or `strands` when that integration was active on a ready mount since the last ping. |
 | `context.sources` | For each kind of source in all mounts, its count, up to 1000: `agentcore-memory`, `mcp`, `plugin`, `s3`, `gateway.web-search`, `gateway.bedrock-knowledge-bases`, `gateway.aws-context`, or `other`. A mount that waits for `bind`, or whose config does not read, adds nothing. |
 | `data.operations` | Only in `heartbeat/1`: always `[]`. |
 
@@ -1025,15 +1025,16 @@ integration. The command is hidden from help. `attach` installs the harness
 hooks. Call `hook` yourself only to build an integration.
 
 ```text
-stash hook --name NAME --event EVENT --source SOURCE [--no-mcp]
+stash hook --name NAME --event EVENT --source SOURCE [--no-mcp] [--virtual-workspace-root PATH]
 ```
 
 | Option | Values | Description |
 |---|---|---|
 | `--event EVENT` | `turn-end`, `tool-end`, `session-start`, `ingest` | The event. |
-| `--source SOURCE` | `claude`, `kiro`, `codex`, `strands` | Who sends it. `turn-end` and `tool-end` need a harness. |
+| `--source SOURCE` | `claude`, `kiro`, `codex`, `langgraph`, `strands` | Who sends it. `turn-end` and `tool-end` need a harness. |
 | `--name NAME` | mount name | The mount. |
 | `--no-mcp` | off | Only for `session-start` with `--source strands`: see [Session context for an integration](#session-context-for-an-integration). Elsewhere, the hook fails as its event fails. |
+| `--virtual-workspace-root PATH` | absolute virtual path | Only for `session-start` with `--source langgraph`. Returns versioned JSON and renders all context paths below this root. |
 
 | Event | Behavior |
 |---|---|
@@ -1066,18 +1067,32 @@ check that fails asks for nothing, and the turn is still captured.
 
 ### Session context for an integration
 
-`session-start` with `--source strands` prints, as plain text, the steering
-block that `attach` writes, then a digest of the mount and, with local notes,
-the notes of earlier sessions. A Strands app puts this text in the system
-prompt of its agent.
+`session-start` with an integration source prints the steering block that
+`attach` writes, then a digest of the mount and, with local notes, the notes of
+earlier sessions. The integration puts this text in the system prompt.
 
 ```sh
 stash hook --name team-memory --event session-start --source strands
 ```
 
-The steering names the tools of [`stash mcp NAME`](#stash-mcp): give those
-tools to the agent. With `--no-mcp`, it names `stash search` and
-`stash tool call`.
+LangGraph adds `--virtual-workspace-root` when its filesystem middleware maps
+the Stash backend into a virtual namespace:
+
+```sh
+stash hook --name team-memory --event session-start --source langgraph \
+  --virtual-workspace-root /context
+```
+
+That form prints a version `1` JSON object with `workspace_root`,
+`mount_point`, `display_mount_point`, `state`, and `context`. The physical
+backend root is the Stash mount; the integration must not expose the sibling
+`.stash` control directory. `context` uses the displayed mount path that the
+agent can read.
+
+Strands steering names the tools of [`stash mcp NAME`](#stash-mcp) unless
+`--no-mcp` selects the CLI. LangGraph steering names its native
+`stash_search`, `stash_list_tools`, `stash_call_tool`, and `stash_save_note`
+tools instead.
 
 The command reads no stdin and warms nothing. It prints only for a `ready`
 mount. When no daemon answers, or the mount is missing or not ready, it prints
@@ -1090,7 +1105,7 @@ root resolves only after `stash create NAME --session-id ID --config PATH`.
 `ingest` takes a JSON batch on stdin, and writes it durably before it exits.
 
 ```sh
-stash hook --name team-memory --event ingest --source strands <<'JSON'
+stash hook --name team-memory --event ingest --source langgraph <<'JSON'
 {
   "version": 1,
   "session_id": "session-123",

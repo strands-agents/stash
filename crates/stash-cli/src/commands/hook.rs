@@ -8,13 +8,14 @@
 //! request ([`capture`]).
 
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::Serialize;
 use stash_backend::SessionId;
 use stash_backend_local::note::{self, MEMORIES};
 use stash_config::{LOCAL, MountConfig};
-use stash_daemon::control::{CaptureEvent, Integration, MountMap, MountState, SourceMap};
+use stash_daemon::control::{CaptureEvent, MountMap, MountState, SourceMap, ToolInfo};
 use stash_daemon::home::StashHome;
 use stash_daemon::{ControlClient, ControlError, configuration};
 use stash_sync::{Harness, IngestBatch};
@@ -39,6 +40,17 @@ const NOTE_LINE_CHARS: usize = 200;
 /// independently from the search socket transport while leaving enough room
 /// for the fully escaped, schema-bounded batch.
 const MAX_INGEST_INPUT_BYTES: u64 = 8 * 1024 * 1024;
+const INTEGRATION_CONTEXT_VERSION: u32 = 1;
+
+#[derive(Debug, Serialize)]
+struct IntegrationSessionContext {
+    version: u32,
+    state: &'static str,
+    workspace_root: PathBuf,
+    mount_point: PathBuf,
+    display_mount_point: PathBuf,
+    context: String,
+}
 
 pub fn run(args: HookArgs, input: impl Read, home: &StashHome) -> i32 {
     hook(&args, input, home).unwrap_or_else(|error| {
@@ -48,14 +60,18 @@ pub fn run(args: HookArgs, input: impl Read, home: &StashHome) -> i32 {
 }
 
 fn hook(args: &HookArgs, input: impl Read, home: &StashHome) -> Result<i32, String> {
-    // A harness gets its steering from the file that `attach` writes, so
-    // `--no-mcp` on any other hook would change nothing.
-    let strands_start = matches!(
-        (args.event, args.source),
-        (HookEvent::SessionStart, Source::Strands)
-    );
+    // A harness gets its steering from the file that `attach` writes, and
+    // LangGraph registers native tools, so `--no-mcp` changes only Strands.
+    let strands_start = args.event == HookEvent::SessionStart && args.source == Source::Strands;
     if args.no_mcp && !strands_start {
         return Err("--no-mcp is only for --event session-start --source strands".into());
+    }
+    if args.virtual_workspace_root.is_some()
+        && !(args.event == HookEvent::SessionStart && args.source == Source::Langgraph)
+    {
+        return Err(
+            "--virtual-workspace-root is only for --event session-start --source langgraph".into(),
+        );
     }
     let name = || {
         args.name
@@ -69,7 +85,25 @@ fn hook(args: &HookArgs, input: impl Read, home: &StashHome) -> Result<i32, Stri
             Ok(0)
         }
         (HookEvent::SessionStart, None) => {
-            if let Some(text) = strands_session_context(name()?, !args.no_mcp, home) {
+            args.source.integration().ok_or_else(|| {
+                format!("--source {} is not an integration", args.source.as_str())
+            })?;
+            if let Some(root) = args.virtual_workspace_root.as_deref() {
+                let root = normalized_virtual_root(root)?;
+                if let Some(context) = resolved_integration_session_context(
+                    name()?,
+                    args.source,
+                    !args.no_mcp,
+                    home,
+                    Some(&root),
+                ) {
+                    let encoded = serde_json::to_string(&context)
+                        .map_err(|error| format!("could not encode session context: {error}"))?;
+                    outln!("{encoded}");
+                }
+            } else if let Some(text) =
+                integration_session_context(name()?, args.source, !args.no_mcp, home)
+            {
                 outln!("{text}");
             }
             Ok(0)
@@ -355,18 +389,34 @@ fn first_line(path: &Path) -> Option<String> {
 }
 
 /// The steering block of mount `name`, its digest, and its notes digest, or
-/// `None` when the mount is not `ready`. A Strands app has no steering file, so
-/// it puts this text into the system prompt of its agent. It has no session ID,
-/// so it gets no pointer to the notes of its session, and its notes digest
-/// leaves out no session. With `mcp`, the steering names the tools of
-/// `stash mcp`.
+/// `None` when the mount is not `ready`. A framework integration has no
+/// steering file, so it puts this text into the system prompt of its agent. It
+/// passes no harness session payload, so it gets no pointer to the notes of its
+/// session, and its notes digest leaves out no session. With `mcp`, the
+/// steering names the tools of `stash mcp`.
 ///
 /// The steering tells the agent to read a mount that is served. An app names its
 /// mount by hand, not through `attach`, so a wrong name, root, or state must not
 /// be silent.
-fn strands_session_context(name: &str, mcp: bool, home: &StashHome) -> Option<String> {
+fn integration_session_context(
+    name: &str,
+    source: Source,
+    mcp: bool,
+    home: &StashHome,
+) -> Option<String> {
+    resolved_integration_session_context(name, source, mcp, home, None)
+        .map(|resolved| resolved.context)
+}
+
+fn resolved_integration_session_context(
+    name: &str,
+    source: Source,
+    mcp: bool,
+    home: &StashHome,
+    virtual_workspace_root: Option<&Path>,
+) -> Option<IntegrationSessionContext> {
     let client = ControlClient::new(home.control_socket());
-    let state = match client.status_from(name.to_string(), Some(Integration::Strands)) {
+    let state = match client.status_from(name.to_string(), source.integration()) {
         Ok(status) => status.mount.map(|mount| mount.state),
         Err(error) => {
             tracing::warn!("hook: no session context for mount {name:?}: {error}");
@@ -384,9 +434,9 @@ fn strands_session_context(name: &str, mcp: bool, home: &StashHome) -> Option<St
             return None;
         }
     }
-    // The same tools that `attach` names in its steering, so a Strands app and a
-    // steering file tell the agent about the same MCP servers. A failed listing
-    // names none, and the next session asks again.
+    // The same tools that `attach` names in its steering, so an integration and
+    // a steering file tell the agent about the same MCP servers. A failed
+    // listing names none, and the next session asks again.
     let tools = client.tools(name.to_string(), None).unwrap_or_default();
     let config = match super::mount_config(home, name) {
         Ok(config) => config,
@@ -395,24 +445,84 @@ fn strands_session_context(name: &str, mcp: bool, home: &StashHome) -> Option<St
             return None;
         }
     };
-    let steering = match super::attach::steering_block(name, &config, &tools, mcp) {
+    let mount_point = config.mount_point.clone();
+    let workspace_root = mount_point.clone();
+    let display_mount_point = match virtual_workspace_root {
+        Some(root) => root.to_path_buf(),
+        None => mount_point.clone(),
+    };
+    let mut shown_config = config.clone();
+    shown_config.mount_point.clone_from(&display_mount_point);
+    let shown_tools = tools_at(&tools, &mount_point, &display_mount_point);
+    let steering = match source {
+        Source::Langgraph => {
+            super::attach::langgraph_steering_block(name, &shown_config, &shown_tools)
+        }
+        _ => super::attach::steering_block(name, &shown_config, &shown_tools, mcp),
+    };
+    let steering = match steering {
         Ok(block) => block,
         Err(error) => {
             tracing::warn!("hook: no steering for mount {name:?}: {error}");
             return None;
         }
     };
-    let digest = session_digest(name, home, MAX_CONTEXT_BYTES).unwrap_or_else(|error| {
-        tracing::warn!("hook: no digest for mount {name:?}: {error}");
-        None
-    });
+    let digest = session_digest_at(name, home, MAX_CONTEXT_BYTES, Some(&display_mount_point))
+        .unwrap_or_else(|error| {
+            tracing::warn!("hook: no digest for mount {name:?}: {error}");
+            None
+        });
     let notes = notes_digest(&config, None, digest_budget(digest.as_deref()));
     let after: Vec<String> = digest.into_iter().chain(notes).collect();
-    Some(if after.is_empty() {
+    let context = if after.is_empty() {
         steering
     } else {
         format!("{steering}\n\n{}", after.join("\n"))
+    };
+    Some(IntegrationSessionContext {
+        version: INTEGRATION_CONTEXT_VERSION,
+        state: "ready",
+        workspace_root,
+        mount_point,
+        display_mount_point,
+        context,
     })
+}
+
+fn normalized_virtual_root(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() {
+        return Err(format!(
+            "--virtual-workspace-root must be an absolute path, got {}",
+            path.display()
+        ));
+    }
+    let mut normalized = PathBuf::from("/");
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(segment) => normalized.push(segment),
+            Component::CurDir | Component::ParentDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "--virtual-workspace-root must not contain . or .., got {}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    Ok(normalized)
+}
+
+fn tools_at(tools: &[ToolInfo], mount: &Path, shown_mount: &Path) -> Vec<ToolInfo> {
+    tools
+        .iter()
+        .cloned()
+        .map(|mut tool| {
+            if let Ok(relative) = Path::new(&tool.schema_file).strip_prefix(mount) {
+                tool.schema_file = shown_mount.join(relative).to_string_lossy().into_owned();
+            }
+            tool
+        })
+        .collect()
 }
 
 /// The digest of the one mount `name` in `budget` bytes, or `None` when it has
@@ -422,9 +532,21 @@ fn session_digest(
     home: &StashHome,
     budget: usize,
 ) -> Result<Option<String>, ControlError> {
+    session_digest_at(name, home, budget, None)
+}
+
+fn session_digest_at(
+    name: &str,
+    home: &StashHome,
+    budget: usize,
+    mount_point: Option<&Path>,
+) -> Result<Option<String>, ControlError> {
     // Only the named mount, not every mount that the daemon serves: a session
     // reports on the one mount that its hook names.
-    let maps = ControlClient::new(home.control_socket()).mount_maps(Some(name.to_string()))?;
+    let mut maps = ControlClient::new(home.control_socket()).mount_maps(Some(name.to_string()))?;
+    if let (Some(map), Some(mount_point)) = (maps.first_mut(), mount_point) {
+        map.mount_point = mount_point.to_string_lossy().into_owned();
+    }
     Ok(digest_text(maps.first(), budget))
 }
 
@@ -659,7 +781,7 @@ fn workspace_of(payload: &serde_json::Value) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use serde_json::json;
-    use stash_daemon::control::FolderFiles;
+    use stash_daemon::control::{FolderFiles, Integration};
     use stash_daemon::workspace::{STEERING_BEGIN, STEERING_END};
     use std::path::Path;
     use std::sync::{Arc, Mutex};
@@ -1182,6 +1304,7 @@ mod tests {
             source,
             name: name.map(str::to_string),
             no_mcp: false,
+            virtual_workspace_root: None,
         };
         run(args, turn_payload().to_string().as_bytes(), home)
     }
@@ -1306,6 +1429,7 @@ mod tests {
     fn an_ingest_names_the_integration_of_its_source() {
         let batch = br#"{"version":1,"session_id":"s-1","batch_id":"b-1","messages":[{"id":"m","role":"USER","content":"hi"}]}"#;
         for (source, integration) in [
+            (Source::Langgraph, Some(Integration::Langgraph)),
             (Source::Strands, Some(Integration::Strands)),
             (Source::Claude, None),
         ] {
@@ -1322,14 +1446,17 @@ mod tests {
     #[test]
     fn a_strands_session_gets_no_context_from_a_mount_that_is_starting() {
         let home = home_with_a_daemon_that_reports("starting", MountState::Starting);
-        assert_eq!(strands_session_context("team", true, &home), None);
+        assert_eq!(
+            integration_session_context("team", Source::Strands, true, &home),
+            None
+        );
         remove_the_test_home(&home);
     }
 
     #[test]
     fn a_strands_session_gets_the_steering_then_the_digest_from_a_ready_mount() {
         let (home, seen) = home_with_a_daemon_that_records("ready", MountState::Ready);
-        let context = strands_session_context("team", true, &home)
+        let context = integration_session_context("team", Source::Strands, true, &home)
             .expect("a ready mount has a session context");
         assert_eq!(
             *seen.lock().unwrap(),
@@ -1369,7 +1496,8 @@ mod tests {
         )
         .unwrap();
 
-        let context = strands_session_context("team", true, &home).unwrap_or_default();
+        let context =
+            integration_session_context("team", Source::Strands, true, &home).unwrap_or_default();
 
         remove_the_test_home(&home);
         let steering_end = context.find(STEERING_END).unwrap_or(0);
@@ -1396,8 +1524,8 @@ mod tests {
         let home = home_with_a_daemon_that_reports("mcp", MountState::Ready);
         // Only the steering block: the digest after it is the same for both.
         let steering = |mcp| {
-            let context =
-                strands_session_context("team", mcp, &home).expect("a ready mount has a context");
+            let context = integration_session_context("team", Source::Strands, mcp, &home)
+                .expect("a ready mount has a context");
             let end = context.find(STEERING_END).expect("the steering block ends");
             context.split_at(end).0.to_string()
         };
@@ -1422,6 +1550,99 @@ mod tests {
             ),
             0
         );
+        remove_the_test_home(&home);
+    }
+
+    #[test]
+    fn a_langgraph_session_tags_status_with_its_integration() {
+        let (home, seen) = home_with_a_daemon_that_records("langgraph", MountState::Ready);
+
+        let context = integration_session_context("team", Source::Langgraph, false, &home);
+
+        assert!(context.is_some());
+        assert_eq!(*seen.lock().unwrap(), [Some(Integration::Langgraph)]);
+        remove_the_test_home(&home);
+    }
+
+    #[test]
+    fn a_langgraph_virtual_workspace_maps_the_mount_and_context() {
+        let (home, _) = home_with_a_daemon_that_records("langgraph-virtual", MountState::Ready);
+
+        let resolved = resolved_integration_session_context(
+            "team",
+            Source::Langgraph,
+            false,
+            &home,
+            Some(Path::new("/workspace")),
+        )
+        .expect("a ready mount has a mapped context");
+
+        assert_eq!(
+            resolved.workspace_root,
+            home.root().parent().unwrap().join("mnt")
+        );
+        assert_eq!(
+            resolved.mount_point,
+            home.root().parent().unwrap().join("mnt")
+        );
+        assert_eq!(resolved.display_mount_point, Path::new("/workspace"));
+        assert!(
+            resolved.context.contains("/workspace"),
+            "{}",
+            resolved.context
+        );
+        assert!(
+            resolved.context.contains("stash_search"),
+            "{}",
+            resolved.context
+        );
+        assert!(
+            !resolved.context.contains("stash search"),
+            "{}",
+            resolved.context
+        );
+        assert!(
+            !resolved
+                .context
+                .contains(resolved.mount_point.to_string_lossy().as_ref()),
+            "{}",
+            resolved.context
+        );
+        remove_the_test_home(&home);
+    }
+
+    #[test]
+    fn a_virtual_workspace_is_only_for_a_langgraph_session_start() {
+        let home = home_with_mount("virtual-scope", "team", true);
+        let args = |event, source, root: &str| HookArgs {
+            event,
+            source,
+            name: Some("team".to_string()),
+            no_mcp: false,
+            virtual_workspace_root: Some(PathBuf::from(root)),
+        };
+
+        let wrong_source = hook(
+            &args(HookEvent::SessionStart, Source::Strands, "/workspace"),
+            &[][..],
+            &home,
+        )
+        .unwrap_err();
+        assert!(wrong_source.contains("only for"), "{wrong_source}");
+        let wrong_event = hook(
+            &args(HookEvent::Ingest, Source::Langgraph, "/workspace"),
+            &[][..],
+            &home,
+        )
+        .unwrap_err();
+        assert!(wrong_event.contains("only for"), "{wrong_event}");
+        let relative = hook(
+            &args(HookEvent::SessionStart, Source::Langgraph, "workspace"),
+            &[][..],
+            &home,
+        )
+        .unwrap_err();
+        assert!(relative.contains("must be an absolute path"), "{relative}");
         remove_the_test_home(&home);
     }
 

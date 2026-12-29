@@ -157,6 +157,7 @@ fn no_mcp_is_refused_on_each_hook_but_a_strands_session_start() -> io::Result<()
     };
     for (event, source) in [
         ("session-start", "claude"),
+        ("session-start", "langgraph"),
         ("turn-end", "codex"),
         ("ingest", "strands"),
     ] {

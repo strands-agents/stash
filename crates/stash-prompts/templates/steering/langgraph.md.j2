@@ -1,0 +1,27 @@
+{#- The words for a LangGraph agent that receives Stash-native tools. -#}
+{%- set sources_title = "The sources and their tools" %}
+{%- macro tools_of(source) %}Its tools: {% endmacro %}
+{%- macro list_more(source) %} (call `stash_list_tools` with source `{{ source.name }}`){% endmacro %}
+{%- set after_sources -%}
+Call a listed source tool with `stash_call_tool`, using its `<source>/<tool>` address.
+For more about a source, read its page:
+{%- endset %}
+{%- set get_more = "`stash_search` and `stash_call_tool`" %}
+{%- set how_to_search -%}
+Call `stash_search` with your `query` and each source path from the list above followed by `*`.
+The path is relative to this mount, for example `/<source-path>/*`.
+{%- endset %}
+{%- set tools -%}
+### Source tools
+
+Call `stash_list_tools` to discover source tools, then call one with
+`stash_call_tool` and its `SOURCE/TOOL` address. Prefer these tools to calling
+the same source directly. A complete result is saved in this mount; read the
+saved file when the returned preview is not enough.
+{%- endset %}
+{%- set search_notes -%}
+Call `stash_search` with your query and the path `{{ notes_search_path }}*`.
+{%- endset %}
+{%- set save_note -%}
+with `stash_save_note`, passing its topic and the whole note as its body.
+{%- endset %}

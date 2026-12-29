@@ -137,6 +137,9 @@ cp crates/stash-tests/runtime/stash.toml "${build_context}/stash.toml"
 mkdir -p "${build_context}/stash_strands"
 cp integrations/strands-memory-store/python/src/stash_strands/*.py \
     "${build_context}/stash_strands/"
+mkdir -p "${build_context}/stash_langgraph"
+cp integrations/langgraph/python/src/stash_langgraph/*.py \
+    "${build_context}/stash_langgraph/"
 
 echo "Building Runtime image ${image_uri}..."
 aws ecr get-login-password --region "${REGION}" |

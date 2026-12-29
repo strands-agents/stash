@@ -13,7 +13,7 @@ caller pin the text that the agent gets.
 
 | file | the agent sees it | caller |
 |---|---|---|
-| `templates/steering/` | in the steering block that `stash attach` writes into `CLAUDE.md`, `AGENTS.md`, or `.kiro/steering/strands-stash.md` | `stash-cli` `commands/attach.rs` |
+| `templates/steering/` | in the steering block that `stash attach` writes for a coding harness, or in the session context that a Strands or LangGraph integration adds to its agent | `stash-cli` `commands/attach.rs`, `commands/hook.rs` |
 | `templates/session_start/digest.md.j2` | at the start of a session: what the mount holds now | `stash-cli` `commands/hook.rs` |
 | `templates/session_start/pointer.md.j2` | at the start of a session, with `[extraction]`, once the session has a note: the folder of its notes | `stash-cli` `commands/hook.rs` |
 | `templates/session_start/notes_digest.md.j2` | at the start of a session, on a mount with local notes, once another session has a note: the topic and the first line of each | `stash-cli` `commands/hook.rs` |
@@ -36,11 +36,13 @@ only file that chooses which blocks go in: `notes_remote.md.j2` when a source
 takes notes, or else `notes_local.md.j2` only with `[extraction]`, `written.md.j2` only when a source
 writes the session back, and `note_taking.md.j2` only with `[extraction]`
 (`only_the_skeleton_of_the_steering_chooses_its_blocks`). The words that change
-with how the agent calls Stash are in `cli.md.j2` and `mcp.md.j2`, under the
-same names (`the_cli_and_the_mcp_words_of_the_steering_set_the_same_names`). A
-block uses them as `{{ call.<name> }}`, for example `{{ call.how_to_search }}`.
-To add a block, add its file, name it in `STEERING` in `src/lib.rs`, and include
-it in `steering.md.j2`.
+with how the agent calls Stash are in `cli.md.j2`, `mcp.md.j2`, and
+`langgraph.md.j2`, under the same names
+(`each_steering_call_surface_sets_the_same_names`). The LangGraph words name
+the native tools that its middleware registers; the other files name CLI or
+MCP operations. A block uses the selected words as `{{ call.<name> }}`, for
+example `{{ call.how_to_search }}`. To add a block, add its file, name it in
+`STEERING` in `src/lib.rs`, and include it in `steering.md.j2`.
 
 ## Templates of the records of each kind
 

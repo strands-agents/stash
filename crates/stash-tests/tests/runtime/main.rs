@@ -14,6 +14,7 @@ macro_rules! progress {
 
 struct S3FilesMarkers<'a> {
     ingest: &'a str,
+    langgraph_sdk: &'a str,
     strands_sdk: &'a str,
     transcript: &'a str,
 }
@@ -48,10 +49,12 @@ async fn s3_files_runtime_is_session_scoped_and_recovers_after_stop() {
     let second_session = format!("stash-runtime-s3-b-{}", marker());
     let conflicting_session = format!("stash-runtime-conflict-{}", marker());
     let ingest_marker = marker();
+    let langgraph_sdk_marker = marker();
     let strands_sdk_marker = marker();
     let transcript_marker = marker();
     let markers = S3FilesMarkers {
         ingest: &ingest_marker,
+        langgraph_sdk: &langgraph_sdk_marker,
         strands_sdk: &strands_sdk_marker,
         transcript: &transcript_marker,
     };
@@ -327,6 +330,7 @@ async fn exercise_s3_files(
                 "canonical_s3": true,
                 "conflicting_session_id": conflicting_session,
                 "log_rollover_probe": true,
+                "langgraph_sdk_marker": markers.langgraph_sdk,
                 "strands_sdk_marker": markers.strands_sdk,
                 "transcript_marker": markers.transcript,
                 "write_back_marker": markers.ingest,
@@ -350,6 +354,7 @@ async fn exercise_s3_files(
         "secondary_status",
         "secondary_search",
         "mcp_stdio",
+        "langgraph_sdk",
         "strands_sdk",
         "credential_file_rotation",
         "jwt_gateway_status",
@@ -417,6 +422,61 @@ async fn exercise_s3_files(
     progress!(
         "MCP stdio verified: initialized Stash, listed the search tool, and returned the seeded fixture"
     );
+    for (fact_name, description) in [
+        (
+            "langgraph_context_loaded",
+            "the middleware added fresh Stash session context to the model request",
+        ),
+        (
+            "langgraph_context_uses_virtual_mount",
+            "the middleware described projected files through the agent-visible /context route",
+        ),
+        (
+            "langgraph_context_hides_physical_mount",
+            "the middleware kept the Runtime session's physical mount path out of steering",
+        ),
+        (
+            "langgraph_filesystem_read",
+            "the standard filesystem tool read projected Memory context",
+        ),
+        (
+            "langgraph_search_found_fixture",
+            "the native search tool returned the seeded Memory fixture",
+        ),
+        (
+            "langgraph_mcp_tools_listed",
+            "the integration discovered the configured MCP source tool",
+        ),
+        (
+            "langgraph_mcp_tool_invoked",
+            "the integration invoked MCP with the session's forwarded credentials",
+        ),
+        (
+            "langgraph_web_search_completed",
+            "the native search tool queried the authenticated WebSearch source",
+        ),
+        (
+            "langgraph_note_saved",
+            "the native note tool saved session knowledge",
+        ),
+        (
+            "langgraph_turn_completed",
+            "both LangGraph turns completed and reached Stash ingest",
+        ),
+        (
+            "langgraph_checkpoint_restored",
+            "the second invocation restored the first turn from the checkpointer",
+        ),
+    ] {
+        if !fact(&first, fact_name)? {
+            return Err(format!(
+                "LangGraph Runtime check failed: {description}\n{}",
+                command(&first, "langgraph_sdk")?.output
+            )
+            .into());
+        }
+        progress!("LangGraph integration verified: {description}");
+    }
     for (fact_name, description) in [
         (
             "strands_context_loaded",
@@ -538,6 +598,7 @@ async fn exercise_s3_files(
     progress!("S3 Files step 2/5: waiting for ingest and transcript events in Memory");
     for (source, expected) in [
         ("explicit ingest hook", markers.ingest),
+        ("LangGraph middleware", markers.langgraph_sdk),
         ("Strands SDK memory manager", markers.strands_sdk),
         ("Claude transcript hook", markers.transcript),
     ] {

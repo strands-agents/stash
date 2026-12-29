@@ -6,13 +6,17 @@
 pub use minijinja::{Error, Value, context};
 
 /// The files of the steering block that `attach` writes between the markers.
-const STEERING: [(&str, &str); 12] = [
+const STEERING: [(&str, &str); 13] = [
     (
         "steering.md.j2",
         include_str!("../templates/steering/steering.md.j2"),
     ),
     ("cli.md.j2", include_str!("../templates/steering/cli.md.j2")),
     ("mcp.md.j2", include_str!("../templates/steering/mcp.md.j2")),
+    (
+        "langgraph.md.j2",
+        include_str!("../templates/steering/langgraph.md.j2"),
+    ),
     (
         "mount.md.j2",
         include_str!("../templates/steering/mount.md.j2"),
@@ -108,7 +112,7 @@ pub fn render(template: &str, context: Value) -> Result<String, Error> {
 }
 
 /// Render the steering block with the names in `context`. Its `via` is `cli`
-/// or `mcp`, and selects the file of words that the blocks use.
+/// `mcp`, or `langgraph`, and selects the file of words that the blocks use.
 pub fn steering(context: Value) -> Result<String, Error> {
     let mut env = environment();
     for (name, source) in STEERING {
@@ -128,7 +132,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_cli_and_the_mcp_words_of_the_steering_set_the_same_names() {
+    fn each_steering_call_surface_sets_the_same_names() {
         let names = |file: &str| {
             let (_, words) = STEERING.iter().find(|(name, _)| *name == file).unwrap();
             let mut names: Vec<&str> = words
@@ -147,6 +151,7 @@ mod tests {
         };
         assert!(!names("cli.md.j2").is_empty());
         assert_eq!(names("cli.md.j2"), names("mcp.md.j2"));
+        assert_eq!(names("cli.md.j2"), names("langgraph.md.j2"));
     }
 
     #[test]

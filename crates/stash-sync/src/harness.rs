@@ -10,9 +10,9 @@ use crate::capture::{
 };
 use crate::error::{Result, SyncError};
 
-/// The variable in which the Strands integration gives each command and MCP
-/// server of its agent the session ID of the app. Strands is not a [`Harness`],
-/// because it has no transcript, but its notes take a session in the same way.
+/// The variables in which framework integrations give each command the session
+/// ID of the app. They are not harnesses because they submit structured turns.
+const LANGGRAPH_SESSION_VARIABLE: &str = "LANGGRAPH_SESSION_ID";
 const STRANDS_SESSION_VARIABLE: &str = "STRANDS_SESSION_ID";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -60,27 +60,27 @@ impl Harness {
     }
 
     /// Each variable that can give the session of a note, in the order that
-    /// [`Harness::agent_session`] reads them: the variable of the Strands
-    /// integration, then the variable of each harness.
+    /// [`Harness::agent_session`] reads them: framework integrations first,
+    /// then each harness.
     pub fn session_variables() -> impl Iterator<Item = &'static str> {
         // A harness that runs inside another one also inherits its variable.
-        // A Strands app runs inside the harness that started it, so its
-        // variable is read first. Claude Code most often runs the others, so
-        // its variable is read last.
-        // shortcut: Claude Code that runs inside Codex or Kiro gets their
-        // session, and a harness that a Strands agent starts in its shell gets
-        // the session of the app; read the process tree if these cases occur.
-        [STRANDS_SESSION_VARIABLE].into_iter().chain(
-            Harness::ALL
-                .into_iter()
-                .filter(|harness| *harness != Harness::Claude)
-                .chain([Harness::Claude])
-                .map(Harness::session_variable),
-        )
+        // An integration app can run inside the harness that started it, so
+        // integration variables are read first. Claude Code most often runs
+        // the others, so its variable is read last. This is a shortcut: read
+        // the process tree if nested integrations become a real use case.
+        [LANGGRAPH_SESSION_VARIABLE, STRANDS_SESSION_VARIABLE]
+            .into_iter()
+            .chain(
+                Harness::ALL
+                    .into_iter()
+                    .filter(|harness| *harness != Harness::Claude)
+                    .chain([Harness::Claude])
+                    .map(Harness::session_variable),
+            )
     }
 
-    /// The session ID that the harness of the agent, or the Strands
-    /// integration, gives this process, or `None` when neither runs it. A value
+    /// The session ID that the harness or framework integration gives this
+    /// process, or `None` when neither runs it. A value
     /// that is not a session ID is refused, because the ID names a folder.
     pub fn agent_session() -> std::result::Result<Option<SessionId>, String> {
         let Some((variable, id)) = Harness::session_variables().find_map(|variable| {
@@ -156,5 +156,19 @@ mod tests {
         for h in Harness::ALL {
             let _: Box<dyn Transcript> = h.transcript();
         }
+    }
+
+    #[test]
+    fn integration_sessions_take_precedence_over_harness_sessions() {
+        assert_eq!(
+            Harness::session_variables().collect::<Vec<_>>(),
+            [
+                "LANGGRAPH_SESSION_ID",
+                "STRANDS_SESSION_ID",
+                "KIRO_SESSION_ID",
+                "CODEX_THREAD_ID",
+                "CLAUDE_CODE_SESSION_ID",
+            ]
+        );
     }
 }

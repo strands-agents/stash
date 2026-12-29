@@ -89,6 +89,8 @@ enum AttachedHarness {
     Claude,
     Codex,
     Kiro,
+    /// Not attached: a LangGraph agent was active since the last ping.
+    Langgraph,
     /// Not attached: a Strands agent was active since the last ping.
     Strands,
 }
@@ -96,6 +98,7 @@ enum AttachedHarness {
 impl AttachedHarness {
     fn of_integration(integration: Integration) -> Option<Self> {
         match integration {
+            Integration::Langgraph => Some(AttachedHarness::Langgraph),
             Integration::Strands => Some(AttachedHarness::Strands),
             Integration::Unknown => None,
         }
