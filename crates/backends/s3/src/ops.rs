@@ -19,8 +19,9 @@ use stash_backend::{
 
 use crate::object::S3Object;
 
-/// The longest that one call takes. A download of the largest object that a
-/// source takes by default, 10 MiB, needs more than a listing.
+/// The time limit of each call to S3: a listing, or a get with its download.
+/// Both share it, so it fits the slower one: the download of a 10 MiB object,
+/// the largest by default.
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The most keys that S3 gives in one page of a listing.
@@ -36,6 +37,8 @@ pub(crate) struct S3Ops {
     prefix: String,
     /// The largest object that a call downloads.
     limit: u64,
+    /// The longest that a get takes, its download included.
+    call_timeout: Duration,
 }
 
 /// One page of a listing, and the keys of it that the mount does not show.
@@ -90,7 +93,16 @@ impl S3Ops {
             bucket: bucket.to_string(),
             prefix: prefix.to_string(),
             limit,
+            call_timeout: CALL_TIMEOUT,
         }
+    }
+
+    /// The same calls, with `timeout` for each get, for a test that must not
+    /// wait a whole minute.
+    #[cfg(test)]
+    pub(crate) fn with_call_timeout(mut self, timeout: Duration) -> Self {
+        self.call_timeout = timeout;
+        self
     }
 
     /// The path of `key` below the source's folder, which is the key without
@@ -109,8 +121,10 @@ impl S3Ops {
     /// Lists one page of objects whose keys start with `folder`, a key prefix
     /// inside the source's prefix, and downloads each object that it can show.
     /// An object that cannot be read, such as one that the credentials may not
-    /// get, is left out of the page, and the daemon log names it; a page with
-    /// no object that could be read fails with the first error. A get that
+    /// get, is left out of the page, and the daemon log names it. The first
+    /// page, with no `cursor`, fails with the first error when no object of it
+    /// could be read, so credentials that may list but not get fail; a later
+    /// page does not, so that it keeps the pages before it. A get that
     /// fails for a transient reason, such as `SlowDown`, is retried alone, with
     /// the retry policy of every call, so that a failure that one retry fixes
     /// downloads no other object again. If it still fails, the page fails, so
@@ -180,26 +194,40 @@ impl S3Ops {
                 why,
             });
         }
-        // A page of which no object could be read is the error of its first
-        // get, so that a source whose credentials may list but not get fails
-        // its hydration and does not show an empty folder.
+        // A first page of which no object could be read is the error of its
+        // first get, so that a source whose credentials may list but not get
+        // fails its hydration and does not show an empty folder. A later page
+        // is not: its failure would drop the pages that loaded before it.
         let first_error = (listed.skipped.iter()).find_map(|skipped| match &skipped.why {
             Skip::Unreadable(error) => Some(error.clone()),
             _ => None,
         });
         match first_error {
-            Some(error) if listed.objects.is_empty() => Err(error),
+            Some(error) if listed.objects.is_empty() && cursor.is_none() => Err(error),
             _ => Ok(listed),
         }
     }
 
     /// The object `key`, with its bytes. A key that the source does not show
     /// is `NotFound`; an object over the limit is `ResourceTooLarge`, and its
-    /// body is not read.
+    /// body is not read. A get that takes longer than the call timeout, its
+    /// download included, is `Timeout`.
     pub(crate) async fn get(&self, key: &str) -> Result<S3Object> {
         let path = self.path_of(key).ok_or_else(|| {
             BackendError::not_found().with_code(format!("{key} is not an object of this source"))
         })?;
+        tokio::time::timeout(self.call_timeout, Box::pin(self.download(key, path)))
+            .await
+            .map_err(|_| {
+                BackendError::timeout().with_code(format!(
+                    "{GET_OBJECT} {key}: no whole object in {:?}",
+                    self.call_timeout
+                ))
+            })?
+    }
+
+    /// One GetObject of `key`, and the read of its body.
+    async fn download(&self, key: &str, path: BackendFilePath) -> Result<S3Object> {
         let request = self.client.get_object().bucket(&self.bucket).key(key);
         let output = Box::pin(sent(GET_OBJECT, request.send())).await?;
         let size = output

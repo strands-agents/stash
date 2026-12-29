@@ -138,6 +138,7 @@ impl Gets for S3 {
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroUsize;
+    use std::time::Duration;
 
     use aws_config::{BehaviorVersion, Region, SdkConfig};
     use aws_credential_types::Credentials;
@@ -424,6 +425,53 @@ mod tests {
         };
         assert_eq!(error.kind, BackendErrorKind::ResourceTooLarge);
         assert_eq!(listed.objects.len(), 1, "the other object stays");
+    }
+
+    #[tokio::test]
+    async fn a_later_page_of_no_readable_object_keeps_the_pages_before_it() {
+        let denied = "<Error><Code>AccessDenied</Code><Message>kms</Message></Error>";
+        let stub = StubEndpoint::serving(vec![
+            listing(&[("docs/c.md", 3)], Some("page-3")),
+            StubResponse::status(403, denied),
+        ])
+        .await;
+        let cursor = stash_backend::Cursor::new("page-2");
+
+        let listed = source(&stub, 100)
+            .ops
+            .list("docs/", false, Some(&cursor), None)
+            .await
+            .unwrap();
+
+        assert!(listed.objects.is_empty(), "c is left out");
+        assert_eq!(
+            listed.next,
+            Some(stash_backend::Cursor::new("page-3")),
+            "an empty page, not an error, with its next cursor: the listing goes on and keeps what it has"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_get_whose_download_is_too_slow_times_out() {
+        let stub = StubEndpoint::serving(vec![
+            object("# Deploy", "text/markdown").with_body_delay(Duration::from_millis(500)),
+        ])
+        .await;
+        let mut source = source(&stub, 100);
+        source.ops = source.ops.with_call_timeout(Duration::from_millis(100));
+
+        let error = source
+            .get(&BackendId::from("docs/runbooks/Deploy.md"))
+            .await
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error.kind,
+            BackendErrorKind::Timeout,
+            "the timeout covers the download, not only the head"
+        );
+        assert!(error.is_transient(), "a retry may be faster");
     }
 
     #[tokio::test]
