@@ -605,7 +605,7 @@ prefetch = [{ from = "runbooks/", limit = 20 }]
   not show.
 - An object that the credentials may not read, such as one under a KMS key
   that the role cannot use, does not show, and the daemon log names it. A
-  listing of which no object can be read fails with why.
+  listing whose first page has no object that can be read fails with why.
 - Two keys that differ only in case, such as `Deploy.md` and `deploy.md`, are
   one name on a disk that ignores case. The second one gets `__` and a hash of
   its key before its extension.

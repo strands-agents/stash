@@ -47,6 +47,8 @@ pub struct StubResponse {
     pub headers: Vec<(String, String)>,
     /// How long the stub waits before it answers.
     pub delay: std::time::Duration,
+    /// How long the stub waits between the head of its answer and the body.
+    pub body_delay: std::time::Duration,
 }
 
 impl StubResponse {
@@ -63,6 +65,7 @@ impl StubResponse {
             body: body.to_string(),
             headers: Vec::new(),
             delay: std::time::Duration::ZERO,
+            body_delay: std::time::Duration::ZERO,
         }
     }
 
@@ -102,6 +105,13 @@ impl StubResponse {
 
     pub fn with_delay(mut self, delay: std::time::Duration) -> Self {
         self.delay = delay;
+        self
+    }
+
+    /// The answer sends its head at once and its body after `delay`, as a
+    /// slow download does.
+    pub fn with_body_delay(mut self, delay: std::time::Duration) -> Self {
+        self.body_delay = delay;
         self
     }
 
@@ -293,6 +303,10 @@ async fn write_response(stream: &mut TcpStream, response: &StubResponse) -> Opti
     head.push_str("\r\n");
 
     stream.write_all(head.as_bytes()).await.ok()?;
+    if !response.body_delay.is_zero() {
+        stream.flush().await.ok()?;
+        tokio::time::sleep(response.body_delay).await;
+    }
     stream.write_all(body.as_bytes()).await.ok()?;
     stream.flush().await.ok()
 }
