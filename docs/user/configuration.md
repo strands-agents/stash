@@ -609,10 +609,17 @@ prefetch = [{ from = "runbooks/", limit = 20 }]
 - Two keys that differ only in case, such as `Deploy.md` and `deploy.md`, are
   one name on a disk that ignores case. The second one gets `__` and a hash of
   its key before its extension.
-- The source has one tool, `get_object`, which takes the `path` of an
-  object's file below the source's folder, such as `runbooks/deploy.md`. It
-  writes the object to that file, as a listing does, and prints its path and
-  its preview: its type, size, and date, and the start of a text object.
+- The source has two tools. `list_objects` takes a `folder`, as its path
+  below the source's folder, such as `runbooks/`, and an optional `cursor`.
+  It writes one page of the folders and the objects in it, with the size and
+  the date of each, and prints the page. It downloads no object. The first
+  page is `_listings/<folder>/_folder.md`, and each later page, which its
+  `cursor` names, is `_folder-<page>.md`. A page says when it was listed: no
+  refresh lists it again, so call `list_objects` again for the folder as it
+  is now. `get_object` takes the `path` of an object's file, such as
+  `runbooks/deploy.md`. It writes the object to that file, as a listing does,
+  and prints its path and its preview: its type, size, and date, and the
+  start of a text object.
 
 The credentials need `s3:ListBucket` on the bucket, with a condition on the
 prefix, and `s3:GetObject` on the keys below the prefix:
@@ -631,8 +638,8 @@ prefix, and `s3:GetObject` on the keys below the prefix:
 ### S3 prefetch
 
 `prefetch` selects the objects to load when a mount starts. With no
-`prefetch`, the mount loads no object. Each entry of `prefetch` is a table of
-these keys:
+`prefetch`, the mount loads no object, and an agent finds objects with
+`list_objects`. Each entry of `prefetch` is a table of these keys:
 
 ```toml
 [[sources.team-files.prefetch]]

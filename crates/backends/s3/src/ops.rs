@@ -17,6 +17,7 @@ use stash_backend::{
     UNSENT, observed_request_with,
 };
 
+use crate::listing::{Listed as ListedObject, Listing};
 use crate::object::S3Object;
 
 /// The time limit of each call to S3: a listing, or a get with its download.
@@ -26,6 +27,9 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The most keys that S3 gives in one page of a listing.
 const MAX_PAGE_KEYS: usize = 1000;
+
+/// The most keys of one page of `list_objects`, so the page prints whole.
+const LISTING_PAGE_KEYS: i32 = 100;
 
 pub(crate) const LIST_OBJECTS: &str = "ListObjectsV2";
 pub(crate) const GET_OBJECT: &str = "GetObject";
@@ -206,6 +210,62 @@ impl S3Ops {
             Some(error) if listed.objects.is_empty() && cursor.is_none() => Err(error),
             _ => Ok(listed),
         }
+    }
+
+    /// One page of the folders and the objects in `folder`, a key prefix
+    /// inside the source's prefix (the prefix itself for the top of the
+    /// source), with no object downloaded. The page names each folder and
+    /// object by its path below the source's folder, as the mount shows it.
+    pub(crate) async fn list_page(&self, folder: &str, cursor: Option<&str>) -> Result<Listing> {
+        let mut request = (self.client.list_objects_v2())
+            .bucket(&self.bucket)
+            .prefix(folder)
+            .delimiter("/")
+            .max_keys(LISTING_PAGE_KEYS);
+        let (number, token) = match cursor {
+            Some(cursor) => Listing::cursor_of(cursor).ok_or_else(|| {
+                BackendError::validation().with_code(format!(
+                    "the cursor {cursor:?} is not `<page>:<token>`, as a page names its next page"
+                ))
+            })?,
+            None => (1, ""),
+        };
+        let below = |key: &str| key.strip_prefix(&self.prefix).map(str::to_string);
+        let relative = below(folder).unwrap_or_default();
+        let path = Listing::path_of(&relative, number)?;
+        if !token.is_empty() {
+            request = request.continuation_token(token);
+        }
+        let page = Box::pin(sent(LIST_OBJECTS, request.send())).await?;
+        let folders = (page.common_prefixes().iter())
+            .filter_map(|common| common.prefix())
+            .filter_map(below)
+            // A folder with no local path, such as `a//` or one with a name
+            // over 255 bytes, is no folder to list.
+            .filter(|folder| Listing::path_of(folder, 1).is_ok())
+            .collect();
+        let objects = (page.contents().iter())
+            .filter_map(|object| {
+                let path = self.path_of(object.key()?)?;
+                let size = object.size().and_then(|size| u64::try_from(size).ok())?;
+                Some(ListedObject {
+                    path: path.to_string(),
+                    size,
+                    modified: object.last_modified().and_then(timestamp),
+                    over_limit: size > self.limit,
+                })
+            })
+            .collect();
+        Ok(Listing {
+            id: format!("{folder}#{number}"),
+            folder: relative,
+            folders,
+            objects,
+            page: number,
+            next: (page.next_continuation_token())
+                .map(|token| format!("{}:{token}", number.saturating_add(1))),
+            path,
+        })
     }
 
     /// The object `key`, with its bytes. A key that the source does not show
