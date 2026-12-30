@@ -430,6 +430,52 @@
       ],
       "type": "object"
     },
+    "S3Write": {
+      "additionalProperties": false,
+      "description": "What Stash writes back to the bucket, each below its own prefix.",
+      "properties": {
+        "notes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/S3WritePrefix"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Keep a copy of each note below this prefix. With none, no note goes. If\nthis prefix is inside the source's prefix, the source reads the copies\nback: the mount that saved a note sees its own note, and other mounts\nsee a file. If it is outside, the copies are not read back.",
+          "title": "Write notes"
+        },
+        "trajectory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/S3WritePrefix"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Write the turns of each session below this prefix. With none, no turn\ngoes. What Stash writes here is never fetched back into the mount.",
+          "title": "Write trajectory"
+        }
+      },
+      "type": "object"
+    },
+    "S3WritePrefix": {
+      "additionalProperties": false,
+      "description": "Where in the bucket one kind of write goes.",
+      "properties": {
+        "prefix": {
+          "$ref": "#/$defs/NonBlank",
+          "description": "The key prefix to write below, for example `stash/turns/`. It ends\nwith `/`. It can be a subfolder of the source's prefix or separate from\nit, but it cannot contain the source's prefix.",
+          "title": "Prefix"
+        }
+      },
+      "required": [
+        "prefix"
+      ],
+      "type": "object"
+    },
     "Secret": {
       "additionalProperties": false,
       "description": "Where a credential comes from: exactly one of `env` and `file`. A source's\n`bearer` and the `[telemetry.export]` credential both use it.",
@@ -1096,6 +1142,11 @@
                 "$ref": "#/$defs/Region",
                 "description": "The region of the bucket, for example `us-east-1`.",
                 "title": "Region"
+              },
+              "write": {
+                "$ref": "#/$defs/S3Write",
+                "description": "What Stash writes back to the bucket. With none, it writes nothing.",
+                "title": "Write back"
               }
             },
             "required": [

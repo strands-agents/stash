@@ -11,6 +11,7 @@ mod object;
 mod ops;
 mod source;
 mod tool;
+mod write;
 
-pub use config::{S3Config, S3Prefetch};
+pub use config::{S3Config, S3Prefetch, S3Write, S3WritePrefix};
 pub use source::S3;

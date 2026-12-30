@@ -33,12 +33,20 @@ const LISTING_PAGE_KEYS: i32 = 100;
 
 pub(crate) const LIST_OBJECTS: &str = "ListObjectsV2";
 pub(crate) const GET_OBJECT: &str = "GetObject";
+pub(crate) const PUT_OBJECT: &str = "PutObject";
+
+/// The user metadata of the copy of a note: its `stash_key`, so the mount that
+/// saved the note knows the copy, as a memory's record metadata does. S3 sends
+/// it as the header `x-amz-meta-stash-key`.
+pub(crate) const NOTE_KEY_METADATA: &str = "stash-key";
 
 pub(crate) struct S3Ops {
     client: Client,
     bucket: String,
     /// The read prefix: empty, or text that ends with `/`.
     prefix: String,
+    /// The prefix of each write, which the source shows no key below.
+    hidden: Vec<String>,
     /// The largest object that a call downloads.
     limit: u64,
     /// The longest that a get takes, its download included.
@@ -96,6 +104,7 @@ impl S3Ops {
             client: Client::from_conf(config.build()),
             bucket: bucket.to_string(),
             prefix: prefix.to_string(),
+            hidden: Vec::new(),
             limit,
             call_timeout: CALL_TIMEOUT,
         }
@@ -116,10 +125,23 @@ impl S3Ops {
     /// `../x`.
     pub(crate) fn path_of(&self, key: &str) -> Option<BackendFilePath> {
         let path = key.strip_prefix(&self.prefix)?;
-        if path.is_empty() || path.ends_with('/') {
+        if path.is_empty() || path.ends_with('/') || self.is_hidden(key) {
             return None;
         }
         BackendFilePath::parse(path).ok()
+    }
+
+    /// The same calls, which show no key below any of `prefixes`, the prefix
+    /// of each write.
+    pub(crate) fn with_hidden(mut self, prefixes: Vec<String>) -> Self {
+        self.hidden = prefixes;
+        self
+    }
+
+    /// `key` is below the prefix of a write: Stash wrote it, and the source
+    /// does not show it.
+    pub(crate) fn is_hidden(&self, key: &str) -> bool {
+        (self.hidden.iter()).any(|prefix| key.starts_with(prefix.as_str()))
     }
 
     /// Lists one page of objects whose keys start with `folder`, a key prefix
@@ -168,7 +190,7 @@ impl S3Ops {
         // when a prefetch of many small objects is too slow at start.
         for object in page.contents() {
             let Some(key) = object.key() else { continue };
-            if key.ends_with('/') {
+            if key.ends_with('/') || self.is_hidden(key) {
                 continue;
             }
             let size = object.size().and_then(|size| u64::try_from(size).ok());
@@ -217,6 +239,11 @@ impl S3Ops {
     /// source), with no object downloaded. The page names each folder and
     /// object by its path below the source's folder, as the mount shows it.
     pub(crate) async fn list_page(&self, folder: &str, cursor: Option<&str>) -> Result<Listing> {
+        if self.is_hidden(folder) {
+            return Err(BackendError::validation().with_code(format!(
+                "{folder} is a folder that Stash writes to, which this source does not show"
+            )));
+        }
         let mut request = (self.client.list_objects_v2())
             .bucket(&self.bucket)
             .prefix(folder)
@@ -239,6 +266,7 @@ impl S3Ops {
         let page = Box::pin(sent(LIST_OBJECTS, request.send())).await?;
         let folders = (page.common_prefixes().iter())
             .filter_map(|common| common.prefix())
+            .filter(|folder| !self.is_hidden(folder))
             .filter_map(below)
             // A folder with no local path, such as `a//` or one with a name
             // over 255 bytes, is no folder to list.
@@ -299,13 +327,41 @@ impl S3Ops {
         }
         let content_type = output.content_type().map(str::to_string);
         let modified = output.last_modified().and_then(timestamp);
+        let note_key = (output.metadata())
+            .and_then(|metadata| metadata.get(NOTE_KEY_METADATA))
+            .cloned();
         let body = output.body.collect().await.map_err(|error| {
             BackendError::unavailable().with_code(format!("{GET_OBJECT} {key}: {error}"))
         })?;
         let mut object = S3Object::new(key.to_string(), path, body.into_bytes().to_vec());
         object.content_type = content_type;
         object.modified = modified;
+        object.note_key = note_key;
         Ok(object)
+    }
+}
+
+impl S3Ops {
+    /// Write `body` at `key`, which a write-back prefix of the source names,
+    /// with the `stash_key` of a note as its metadata. A write of the same key
+    /// again replaces the object, so a retry keeps one.
+    pub(crate) async fn put(
+        &self,
+        key: &str,
+        body: Vec<u8>,
+        content_type: &str,
+        note_key: Option<&str>,
+    ) -> Result<()> {
+        let mut request = (self.client.put_object())
+            .bucket(&self.bucket)
+            .key(key)
+            .content_type(content_type)
+            .body(body.into());
+        if let Some(note_key) = note_key {
+            request = request.metadata(NOTE_KEY_METADATA, note_key);
+        }
+        Box::pin(sent(PUT_OBJECT, request.send())).await?;
+        Ok(())
     }
 }
 
